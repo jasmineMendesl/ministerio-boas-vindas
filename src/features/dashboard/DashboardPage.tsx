@@ -6,6 +6,7 @@ import { PageHeader } from '../../components/PageHeader'
 import { useAuth } from '../../app/AuthProvider'
 import { supabase } from '../../lib/supabase'
 import { getServiceDay } from '../../lib/service-day'
+import { VisitorFormCard } from './VisitorFormCard'
 
 type Stats = { visitorsThisMonth: number; decisionsThisMonth: number; awaitingContact: number; invitations: number; nextEvent: string; sundayVisitors: number; thursdayVisitors: number; sundayAcceptances: number; thursdayAcceptances: number; comparisonYear: number }
 const emptyStats: Stats = { visitorsThisMonth: 0, decisionsThisMonth: 0, awaitingContact: 0, invitations: 0, nextEvent: '', sundayVisitors: 0, thursdayVisitors: 0, sundayAcceptances: 0, thursdayAcceptances: 0, comparisonYear: new Date().getFullYear() }
@@ -113,6 +114,7 @@ export function DashboardPage() {
       <SummaryCard icon={CalendarDays} title="Aguardando primeiro contato" value={stats.awaitingContact} subtitle="Pendências de acompanhamento"/>
       <SummaryCard icon={Coffee} title="Convidados na próxima edição" value={stats.invitations} subtitle={stats.nextEvent ? `Edição em ${new Date(`${stats.nextEvent}T12:00:00`).toLocaleDateString('pt-BR')}` : 'Nenhuma edição futura cadastrada'}/>
     </section>
+    <VisitorFormCard/>
     {!loading && !error && <section aria-label="Comparativo de visitas e aceitações por culto" className="space-y-3 rounded-2xl border border-[#E5DDCF] bg-white p-4 shadow-[0_3px_12px_rgba(0,0,0,.035)] sm:p-5"><div><h2 className="text-base font-semibold">Domingo x Quinta-feira</h2><p className="mt-1 text-xs text-[#68645C]">Comparativo de visitas e aceitações em {stats.comparisonYear}. Domingo soma os cultos das 10h e 18h.</p></div><div className="grid gap-3 sm:grid-cols-2"><article className="rounded-xl border border-[#E5DDCF] bg-[#FBF9F4] p-4"><h3 className="font-semibold">Domingo</h3><div className="mt-3 grid grid-cols-2 gap-3"><div><p className="text-xs text-[#68645C]">Visitantes</p><p className="mt-1 text-2xl font-semibold">{stats.sundayVisitors}</p></div><div><p className="text-xs text-[#68645C]">Aceitações</p><p className="mt-1 text-2xl font-semibold">{stats.sundayAcceptances}</p></div></div></article><article className="rounded-xl border border-[#E5DDCF] bg-[#FBF9F4] p-4"><h3 className="font-semibold">Quinta-feira · 19h15</h3><div className="mt-3 grid grid-cols-2 gap-3"><div><p className="text-xs text-[#68645C]">Visitantes</p><p className="mt-1 text-2xl font-semibold">{stats.thursdayVisitors}</p></div><div><p className="text-xs text-[#68645C]">Aceitações</p><p className="mt-1 text-2xl font-semibold">{stats.thursdayAcceptances}</p></div></div></article></div></section>}
     {!loading && !error && <p className="text-xs text-[#68645C]">Indicadores consultados com sua conta e filtrados pelas permissões do perfil.</p>}
   </div>

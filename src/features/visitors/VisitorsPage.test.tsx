@@ -17,7 +17,6 @@ const giftSupabase = vi.hoisted(() => {
 
 vi.mock('../../app/AuthProvider', () => ({ useAuth: () => ({ session: { user: { id: 'auth-team-1', email: visitorAuth.email } }, role: visitorAuth.role, loading: false }) }))
 vi.mock('../../lib/supabase', () => ({ supabase: giftSupabase }))
-vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn().mockResolvedValue('data:image/png;base64,qr-demo') } }))
 
 import { VisitorsPage } from './VisitorsPage'
 
@@ -31,14 +30,12 @@ describe('Visitors screen', () => {
     giftSupabase.query.eq.mockClear()
   })
 
-  it('shows visitor demos and the Supabase gift report section', async () => {
+  it('shows visitor demos and the Supabase gift report section', () => {
     render(<VisitorsPage />)
     expect(screen.getByRole('heading', { name: 'Visitantes' })).toBeTruthy()
     expect(screen.getByText('Mimos reportados')).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Fechamento de mimos por culto' })).toBeTruthy()
     expect(screen.getAllByText(/Demonstra/).length).toBeGreaterThan(0)
-    expect(await screen.findByRole('img', { name: /QR Code do formul/ })).toBeTruthy()
-    expect(screen.getByRole('link', { name: /Abrir formulário/ }).getAttribute('href')).toContain('/visitante')
     expect(screen.queryByText(/Material de recepção e acolhimento|Instruções para Voluntários|Baixar PDF/)).toBeNull()
     expect(screen.queryByRole('button', { name: /Excluir fechamento/ })).toBeNull()
   })

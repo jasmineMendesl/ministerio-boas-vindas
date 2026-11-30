@@ -1,14 +1,13 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import QRCode from 'qrcode'
-import { Bookmark, CalendarDays, Check, ClipboardCopy, Eye, MessageSquare, Pencil, Plus, QrCode, Search, Trash2, UserRound, UsersRound, X } from 'lucide-react'
+import { Bookmark, CalendarDays, Check, Eye, MessageSquare, Pencil, Plus, QrCode, Search, Trash2, UserRound, UsersRound, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Button } from '../../components/ui/button'
 import { PageHeader } from '../../components/PageHeader'
 import { PageTabs } from '../../components/PageTabs'
 import { useAuth } from '../../app/AuthProvider'
 import { supabase } from '../../lib/supabase'
-import { buildPublicVisitorUrl, filterVisitors, firstVisit, formatVisitorPhone, type VisitorPerson, type VisitorVisit } from './visitor-data'
+import { filterVisitors, firstVisit, formatVisitorPhone, type VisitorPerson, type VisitorVisit } from './visitor-data'
 import { isValidPrayerRequest, isValidServiceDate, normalizeBrazilianPhone, normalizePrayerRequest, normalizeVisitorName } from '../../../supabase/functions/_shared/visitor-validation'
 import { matchesServiceDay, type ServiceDayFilter } from '../../lib/service-day'
 
@@ -71,8 +70,6 @@ export function VisitorsPage() {
   const [visitorDeleteError, setVisitorDeleteError] = useState('')
   const [notePerson, setNotePerson] = useState<VisitorPerson | null>(null)
   const [noteDraft, setNoteDraft] = useState('')
-  const [qrImage, setQrImage] = useState('')
-  const [copied, setCopied] = useState(false)
   const [giftReports, setGiftReports] = useState<ServiceGiftReport[]>([])
   const [activeVisitorTab, setActiveVisitorTab] = useState<VisitorTab>(() => searchParams.get('tab') === 'gifts' ? 'gifts' : 'visitors')
   const [giftPage, setGiftPage] = useState(1)
@@ -91,7 +88,6 @@ export function VisitorsPage() {
   const [giftReportsError, setGiftReportsError] = useState('')
 
   const today = new Date()
-  const visitorFormUrl = useMemo(() => buildPublicVisitorUrl(window.location.origin, import.meta.env.BASE_URL), [])
   const filteredPeople = filterVisitors(people, search, month, year, undefined, serviceDay)
   const visiblePeople = visitorSource === 'qr'
     ? filteredPeople.filter(person => person.visits.some(visit => visit.source === 'qr' && visitorVisitMatchesFilters(visit, month, year, serviceDay)))
@@ -191,14 +187,6 @@ export function VisitorsPage() {
     setShowGiftReport(true)
     setSearchParams({ tab: 'gifts' }, { replace: true })
   }, [searchParams, setSearchParams])
-  useEffect(() => {
-    let active = true
-    QRCode.toDataURL(visitorFormUrl, { width: 144, margin: 1, errorCorrectionLevel: 'H', color: { dark: '#8A6729', light: '#ffffff' } })
-      .then(image => { if (active) setQrImage(image) })
-      .catch(() => { if (active) setQrImage('') })
-    return () => { active = false }
-  }, [visitorFormUrl])
-
   async function handleGiftReportSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setGiftReportError('')
     const quantity = Number(giftReportQuantity)
@@ -334,11 +322,6 @@ export function VisitorsPage() {
     await loadVisitors()
   }
 
-  async function copyVisitorLink() {
-    try { await navigator.clipboard.writeText(visitorFormUrl); setCopied(true); window.setTimeout(() => setCopied(false), 2200) }
-    catch { setNotice('Não foi possível copiar automaticamente. Selecione e copie o endereço exibido.') }
-  }
-
   const availableYears = Array.from({ length: 5 }, (_, index) => today.getFullYear() - index)
 
   return <div className="animate-in space-y-3.5 text-[#161616] sm:space-y-4">
@@ -395,10 +378,6 @@ export function VisitorsPage() {
       </div>
     </section>
 
-    <section aria-labelledby="visitor-qr-title" className="rounded-xl border border-[#E5DDCF] bg-white p-3.5 shadow-[0_2px_7px_rgba(0,0,0,.025)] sm:p-4">
-      <h2 id="visitor-qr-title" className="sr-only">Formulário de visitantes</h2>
-      <div className="mx-auto flex max-w-sm flex-col items-center py-2 text-center sm:py-3"><div className="grid size-[138px] place-items-center rounded-xl border border-[#E5DDCF] bg-white p-2 shadow-sm">{qrImage ? <img src={qrImage} alt="QR Code do formulário de visitantes" width={120} height={120}/> : <QrCode size={45} className="text-[#8A6729]"/>}</div><a className="mt-3 max-w-full break-all font-mono text-sm text-[#8A6729] underline underline-offset-2" href={visitorFormUrl} target="_blank" rel="noreferrer">{visitorFormUrl}</a><div className="mt-3 flex items-center gap-2"><Button type="button" variant="outline" size="sm" onClick={copyVisitorLink} className="h-9 rounded-lg bg-[#F0E6D2] px-3 text-sm"><ClipboardCopy size={14}/>{copied ? 'Link copiado' : 'Copiar link'}</Button><a className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#8A6729] px-3 text-sm font-medium text-white hover:bg-[#6B4F1D]" href={visitorFormUrl} target="_blank" rel="noreferrer">Abrir formulário <ExternalLinkIcon/></a></div></div>
-    </section>
     </div>}
 
     {showGiftReport && !showGiftReportConfirmation && <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/40 p-4" onMouseDown={event => { if (event.target === event.currentTarget) setShowGiftReport(false) }}><section role="dialog" aria-modal="true" aria-labelledby="gift-report-form-title" className="my-auto w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl"><div className="mb-5 flex items-start justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-[.14em] text-primary">Fechamento do culto</p><h2 id="gift-report-form-title" className="mt-1 text-lg font-semibold">Registrar mimos entregues</h2><p className="mt-1 text-xs text-muted">Informe quantos foram entregues neste culto.</p></div><button type="button" aria-label="Fechar formulário" onClick={() => setShowGiftReport(false)} className="rounded-lg p-2 text-muted hover:bg-[#F7F2E8]"><X size={17}/></button></div><form className="space-y-3" onSubmit={handleGiftReportSubmit}><label className="block text-xs font-medium">Dia do culto<input className="form-input mt-1.5 h-10 text-sm" type="date" required value={giftReportDate} onChange={event => setGiftReportDate(event.target.value)}/></label><label className="block text-xs font-medium">Culto<select className="form-input mt-1.5 h-10 text-sm" value={giftReportService} onChange={event => setGiftReportService(event.target.value)}>{services.slice(1).map(label => <option key={label}>{label}</option>)}</select></label><label className="block text-xs font-medium">Quantidade de mimos<input className="form-input mt-1.5 h-10 text-sm" type="number" min="0" max="1000" step="1" required value={giftReportQuantity} onChange={event => setGiftReportQuantity(event.target.value)}/></label><div className="rounded-lg bg-[#F7F2E8] px-3 py-2 text-xs text-[#34322E]">Líder responsável: <strong>{session?.user.email ?? 'Equipe de acolhimento'}</strong></div>{giftReportError && <p role="alert" className="status-negative rounded-lg border px-3 py-2 text-xs">{giftReportError}</p>}<p className="text-xs text-muted">O fechamento será associado à sua conta e ficará disponível à equipe autorizada.</p><div className="flex justify-end gap-2 pt-2"><Button type="button" variant="outline" size="sm" onClick={() => setShowGiftReport(false)}>Cancelar</Button><Button type="submit" size="sm"><Check size={14}/> Revisar fechamento</Button></div></form></section></div>}
@@ -420,6 +399,5 @@ export function VisitorsPage() {
   </div>
 }
 
-function ExternalLinkIcon() { return <span aria-hidden="true" className="text-xs">↗</span> }
 function HeartIcon() { return <span aria-hidden="true" className="text-[#B08A3E]">♡</span> }
 

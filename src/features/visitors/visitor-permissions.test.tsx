@@ -6,7 +6,6 @@ const auth = vi.hoisted(() => ({ role: 'team' as 'team' | 'admin' }))
 const database = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }))
 vi.mock('../../app/AuthProvider', () => ({ useAuth: () => ({ session: { user: { id: 'user-1' } }, role: auth.role }) }))
 vi.mock('../../lib/supabase', () => ({ supabase: database }))
-vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn().mockResolvedValue('data:image/png;base64,demo') } }))
 
 import { VisitorsPage } from './VisitorsPage'
 

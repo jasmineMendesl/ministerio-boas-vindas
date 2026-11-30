@@ -5,7 +5,6 @@ import { MemoryRouter } from 'react-router-dom'
 const database = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }))
 vi.mock('../../app/AuthProvider', () => ({ useAuth: () => ({ session: { user: { id: 'team-1' } }, role: 'team' }) }))
 vi.mock('../../lib/supabase', () => ({ supabase: database }))
-vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn().mockResolvedValue('data:image/png;base64,demo') } }))
 
 import { VisitorsPage } from './VisitorsPage'
 
