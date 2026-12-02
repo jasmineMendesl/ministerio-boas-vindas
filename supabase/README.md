@@ -14,6 +14,10 @@ A migration `202611050002_visitor_service_details.sql` adiciona a data do culto 
 
 A migration `202612010002_disable_public_visitor_registration.sql` desativa os pontos de acesso usados pela antiga Edge Function `public-visitor-register`. O cadastro passa pela RPC `register_staff_visitor_details` da equipe autenticada. Os registros históricos permanecem disponíveis.
 
+A migration `202612010005_visitor_follow_up.sql` cria o acompanhamento por pessoa e o histórico de acionamentos. A visita mais recente precisa autorizar contato. A migration `202612010007_visitor_follow_up_due_dates.sql` agenda a primeira mensagem para o dia seguinte ao cadastro, a segunda e a terceira para 3 e 7 dias após a primeira visita, e cada uma das três últimas para 7 dias após o acionamento da etapa anterior. Os prazos seguem o calendário de São Paulo. Os textos das seis mensagens ficam em `src/features/visitors/visitor-follow-up-config.ts`.
+
+A migration `202612010008_visitor_follow_up_messages.sql` guarda os textos personalizados por etapa. Administradores editam os textos em **Visitantes → Acompanhamento → Editar mensagens**. A equipe usa o texto salvo ou o modelo padrão, com a saudação que inclui o nome do visitante.
+
 As migrations ficam aqui em ordem cronológica (`YYYYMMDDHHMMSS_descricao.sql`). A migration inicial verifica se os nomes planejados já existem e aborta em caso de colisão; ela não apaga nem altera tabelas existentes.
 
 ## Aplicar ao projeto remoto

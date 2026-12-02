@@ -9,12 +9,16 @@ import { supabase } from '../../lib/supabase'
 import { filterVisitors, firstVisit, formatVisitorPhone, type VisitorPerson, type VisitorVisit } from './visitor-data'
 import { isValidPrayerRequest, isValidServiceDate, normalizeBrazilianPhone, normalizePrayerRequest, normalizeVisitorName } from '../../../supabase/functions/_shared/visitor-validation'
 import { matchesServiceDay, type ServiceDayFilter } from '../../lib/service-day'
+import { VisitorFollowUpPanel } from './VisitorFollowUpPanel'
 
 const months = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
 const services = ['Todos os cultos', 'Domingo às 10h', 'Domingo às 18h', 'Quinta às 19h15']
 type ServiceGiftReport = { id: string; serviceDate: string; serviceLabel: string; giftsDelivered: number; responsible: string }
 type ServiceGiftReportRow = { id: string; service_date: string; service_label: string; gifts_delivered: number; responsible_user_id: string; responsible_profile: { display_name: string } | null }
-type VisitorTab = 'gifts' | 'visitors'
+type VisitorTab = 'gifts' | 'visitors' | 'follow-up'
+function visitorTab(value: string | null): VisitorTab {
+  return value === 'gifts' || value === 'follow-up' ? value : 'visitors'
+}
 type VisitorSourceFilter = 'qr' | 'all'
 function localDateInput() { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}` }
 
@@ -66,7 +70,7 @@ export function VisitorsPage() {
   const [notePerson, setNotePerson] = useState<VisitorPerson | null>(null)
   const [noteDraft, setNoteDraft] = useState('')
   const [giftReports, setGiftReports] = useState<ServiceGiftReport[]>([])
-  const [activeVisitorTab, setActiveVisitorTab] = useState<VisitorTab>(() => searchParams.get('tab') === 'gifts' ? 'gifts' : 'visitors')
+  const activeVisitorTab = visitorTab(searchParams.get('tab'))
   const [giftPage, setGiftPage] = useState(1)
   const [giftPageSize, setGiftPageSize] = useState<5 | 10 | 25>(5)
   const [showGiftReport, setShowGiftReport] = useState(false)
@@ -170,7 +174,6 @@ export function VisitorsPage() {
   useEffect(() => { void loadVisitors(); void loadGiftReports() }, [session?.user.id])
 
   useEffect(() => {
-    if (searchParams.get('tab') === 'gifts') setActiveVisitorTab('gifts')
     if (searchParams.get('cadastro') === '1') {
       setFormError('')
       setShowManualForm(true)
@@ -245,7 +248,6 @@ export function VisitorsPage() {
     await loadVisitors()
     setNotice('Cadastro e visita registrados no Supabase e incluídos na contagem de preenchimentos.')
     setVisitorSource('all')
-    setActiveVisitorTab('visitors')
     setSearchParams({}, { replace: true })
     setManualName(''); setManualPhone(''); setManualVisitedOn(localDateInput()); setManualPrayerRequest(''); setManualContactConsent(false); setShowManualForm(false)
   }
@@ -332,7 +334,13 @@ export function VisitorsPage() {
     {visitorNotesError && <div role="alert" className="status-pending rounded-lg border px-3 py-2 text-xs">{visitorNotesError}</div>}
     {notice && <div role="status" className="flex items-start justify-between gap-3 rounded-lg border border-border bg-white px-3 py-2 text-xs"><span>{notice}</span><button type="button" aria-label="Fechar aviso" onClick={() => setNotice('')}><X size={15}/></button></div>}
 
-    <PageTabs ariaLabel="Seções de visitantes" activeId={activeVisitorTab} onChange={value => { setActiveVisitorTab(value); if (value === 'gifts') setSearchParams({ tab: 'gifts' }, { replace: true }); else setSearchParams({}, { replace: true }) }} tabs={[{ id: 'gifts', label: 'Fechamento de mimos', controls: 'gift-reports-panel' }, { id: 'visitors', label: 'Visitantes cadastrados', controls: 'visitors-panel' }]}/>
+    <PageTabs ariaLabel="Seções de visitantes" activeId={activeVisitorTab} onChange={value => setSearchParams(value === 'visitors' ? {} : { tab: value }, { replace: true })} tabs={[
+      { id: 'gifts', label: 'Fechamento de mimos', controls: 'gift-reports-panel' },
+      { id: 'visitors', label: 'Visitantes cadastrados', controls: 'visitors-panel' },
+      { id: 'follow-up', label: 'Acompanhamento', controls: 'visitor-follow-up-panel' },
+    ]}/>
+
+    {activeVisitorTab === 'follow-up' && <VisitorFollowUpPanel/>}
 
     {activeVisitorTab === 'gifts' && <section id="gift-reports-panel" role="tabpanel" aria-labelledby="gift-report-title" className="overflow-hidden rounded-xl border border-[#E5DDCF] bg-white shadow-[0_2px_7px_rgba(0,0,0,.025)]">
       <div className="flex flex-col gap-3 border-b border-[#F7F2E8] p-4 sm:flex-row sm:items-center sm:justify-between"><div><h2 id="gift-report-title" className="flex items-center gap-2 text-sm font-semibold"><CalendarDays size={17} className="text-[#8A6729]"/>Fechamento de mimos por culto</h2><p className="mt-1 text-xs text-[#68645C]">O líder, entre os 6 voluntários do culto, informa a data e a quantidade entregue. O sistema identifica quem registrou.</p></div><Button type="button" size="sm" onClick={() => { setGiftReportError(''); setGiftReportDate(localDateInput()); setShowGiftReport(true) }} className="h-9 self-start rounded-lg bg-[#8A6729] px-3 text-xs hover:bg-[#6B4F1D] sm:self-auto"><Plus size={14}/> Registrar fechamento</Button></div>
