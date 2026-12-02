@@ -1,9 +1,9 @@
 import type { FollowUpStatus } from '../decisions/decision-data'
 
-export type InvitationStatus = 'pending' | 'no_response' | 'declined' | 'confirmed' | 'present' | 'absent'
+export type InvitationStatus = 'pending' | 'no_response' | 'declined' | 'confirmed' | 'present' | 'absent' | 'archived'
 
 export const editableInvitationStatuses: Exclude<InvitationStatus, 'absent' | 'present'>[] = [
-  'pending', 'no_response', 'declined', 'confirmed',
+  'pending', 'no_response', 'declined', 'confirmed', 'archived',
 ]
 
 export function invitationStatusForDisplay(status: InvitationStatus): InvitationStatus {
@@ -17,6 +17,7 @@ export const invitationStatusLabels: Record<InvitationStatus, string> = {
   confirmed: 'Vai comparecer',
   present: 'Compareceu',
   absent: 'Ausência registrada',
+  archived: 'Arquivado',
 }
 
 export const invitationStatusTones: Record<InvitationStatus, string> = {
@@ -26,6 +27,7 @@ export const invitationStatusTones: Record<InvitationStatus, string> = {
   confirmed: 'status-positive',
   present: 'status-positive',
   absent: 'status-neutral',
+  archived: 'status-neutral',
 }
 
 export function invitationToFollowUpStatus(status: InvitationStatus): FollowUpStatus {
@@ -34,6 +36,7 @@ export function invitationToFollowUpStatus(status: InvitationStatus): FollowUpSt
   if (status === 'confirmed') return 'confirmed'
   if (status === 'present') return 'attended'
   if (status === 'absent') return 'no_show'
+  if (status === 'archived') return 'archived'
   return 'awaiting_first_contact'
 }
 
@@ -43,5 +46,6 @@ export function followUpToInvitationStatus(status: FollowUpStatus): InvitationSt
   if (status === 'confirmed' || status === 'awaiting_confirmation') return 'confirmed'
   if (status === 'attended') return 'present'
   if (status === 'no_show') return 'absent'
+  if (status === 'archived') return 'archived'
   return 'pending'
 }

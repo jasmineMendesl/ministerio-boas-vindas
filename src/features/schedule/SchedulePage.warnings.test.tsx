@@ -30,7 +30,7 @@ describe('schedule assignment warnings', () => {
       ] : table === 'ministry_schedule_assignments' ? [...assignments] : table === 'profiles' ? [
         { id: 'person-1', display_name: 'Pessoa Teste' }, { id: 'person-2', display_name: 'Pessoa da Quinta' },
       ] : []
-      const query = { select: () => query, order: () => query, eq: () => query, insert: mocks.insert,
+      const query = { select: () => query, order: () => query, eq: () => query, gte: () => query, insert: mocks.insert,
         then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data, error: null }).then(resolve) }
       return query
     })

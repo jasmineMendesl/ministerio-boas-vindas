@@ -33,7 +33,7 @@ describe('Visitors screen', () => {
   it('shows visitor demos and the Supabase gift report section', () => {
     render(<VisitorsPage />)
     expect(screen.getByRole('heading', { name: 'Visitantes' })).toBeTruthy()
-    expect(screen.getByText('Mimos reportados')).toBeTruthy()
+    expect(screen.queryByText('Mimos reportados')).toBeNull()
     expect(screen.getByRole('heading', { name: 'Fechamento de mimos por culto' })).toBeTruthy()
     expect(screen.getAllByText(/Demonstra/).length).toBeGreaterThan(0)
     expect(screen.queryByText(/Material de recepção e acolhimento|Instruções para Voluntários|Baixar PDF/)).toBeNull()

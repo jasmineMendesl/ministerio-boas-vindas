@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { CalendarDays, CheckCircle2, Coffee, MoreVertical, Pencil, Plus, Search, Trash2, UsersRound, X, XCircle, Clock3, Save, ClipboardList } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { Archive, CalendarDays, CheckCircle2, Coffee, MoreVertical, Pencil, Plus, Search, Trash2, UsersRound, X, XCircle, Clock3, Save, ClipboardList } from 'lucide-react'
 import { useAuth } from '../../app/AuthProvider'
 import { supabase } from '../../lib/supabase'
 import { churchDate } from '../../lib/church-date'
 import { PageHeader } from '../../components/PageHeader'
 import { PageTabs } from '../../components/PageTabs'
+import { DeleteDecisionDialog } from '../decisions/DeleteDecisionDialog'
 import { editableInvitationStatuses, invitationStatusForDisplay, invitationStatusLabels, invitationStatusTones, type InvitationStatus } from './invitation-status'
 
-type Invitation = { id: string; followUpId: string; name: string; phone: string; decision: string; decisionDate: string; confirmation: InvitationStatus; attended: boolean }
+type Invitation = { id: string; followUpId: string; name: string; phone: string; decision: { id: string; label: string; date: string } | null; confirmation: InvitationStatus; attended: boolean }
 type Row = { id: string; attendance: InvitationStatus; attended: boolean; confirmed_at: string | null; attendance_recorded_at: string | null; person: { full_name: string; phone_normalized: string } | { full_name: string; phone_normalized: string }[] | null; follow_up_id: string }
 type Event = { id: string; event_date: string; title: string; closed_at: string | null }
 type DecisionCandidate = { id: string; personId: string; followUpId: string; name: string; decision: string; decisionDate: string }
@@ -19,6 +21,7 @@ const agendaItems = ['Oração inicial', 'Dinâmica', 'Saudação Breve', 'Apres
 const label = invitationStatusLabels
 const tone = invitationStatusTones
 type Filter = 'all' | Exclude<InvitationStatus, 'absent' | 'present'>
+type PertencerTab = 'guests' | 'history' | 'agenda'
 
 function formatDate(value: string) { return new Date(`${value.slice(0, 10)}T12:00:00`).toLocaleDateString('pt-BR', { dateStyle: 'long' }) }
 function Metric({ icon: Icon, label, value, color }: { icon: typeof UsersRound; label: string; value: number; color: string }) {
@@ -27,6 +30,9 @@ function Metric({ icon: Icon, label, value, color }: { icon: typeof UsersRound; 
 
 export function PertencerPage() {
   const { role, session } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedTab = searchParams.get('tab')
+  const activeTab = requestedTab === 'history' || requestedTab === 'agenda' ? requestedTab : 'guests'
   const isAdmin = role === 'admin'
   const [event, setEvent] = useState<Event | null>(null)
   const [invitations, setInvitations] = useState<Invitation[]>([])
@@ -48,7 +54,9 @@ export function PertencerPage() {
   const [filter, setFilter] = useState<Filter>('all')
   const [savingStatusId, setSavingStatusId] = useState<string | null>(null)
   const [savingCheckinId, setSavingCheckinId] = useState<string | null>(null)
-  const [activeTab, setActiveTab] = useState('guests')
+  const [decisionToDelete, setDecisionToDelete] = useState<Invitation | null>(null)
+  const [deletingDecision, setDeletingDecision] = useState(false)
+  const [decisionDeleteError, setDecisionDeleteError] = useState('')
   const [historyAgenda, setHistoryAgenda] = useState<Event | null>(null)
   const [newEventDate, setNewEventDate] = useState('')
   const [newEventTitle, setNewEventTitle] = useState('Projeto Pertencer')
@@ -92,7 +100,11 @@ export function PertencerPage() {
       const person = Array.isArray(row.person) ? row.person[0] : row.person
       const followUp = followUpsById.get(row.follow_up_id)
       const decision = followUp ? decisionsById.get(followUp.decision_id) : undefined
-      return { id: row.id, followUpId: row.follow_up_id, name: person?.full_name ?? 'Pessoa sem nome', phone: person?.phone_normalized ?? '', decision: decision?.decision_type === 'acceptance' ? 'Aceitação' : 'Reconciliação', decisionDate: decision?.decided_on ? formatDate(decision.decided_on) : '—', confirmation: invitationStatusForDisplay(row.attendance), attended: row.attended }
+      return {
+        id: row.id, followUpId: row.follow_up_id, name: person?.full_name ?? 'Pessoa sem nome', phone: person?.phone_normalized ?? '',
+        decision: decision ? { id: decision.id, label: decision.decision_type === 'acceptance' ? 'Aceitação' : 'Reconciliação', date: formatDate(decision.decided_on) } : null,
+        confirmation: invitationStatusForDisplay(row.attendance), attended: row.attended,
+      }
     }))
     setLoading(false)
   }, [session?.user.id])
@@ -149,8 +161,13 @@ export function PertencerPage() {
     no_response: invitations.filter(item => item.confirmation === 'no_response').length,
     declined: invitations.filter(item => item.confirmation === 'declined').length,
     confirmed: invitations.filter(item => item.confirmation === 'confirmed').length,
+    archived: invitations.filter(item => item.confirmation === 'archived').length,
   }
   const tabs = [{ id: 'guests', label: 'Lista de convidados' }, { id: 'history', label: 'Histórico de cafés' }, { id: 'agenda', label: 'Roteiro do encontro' }]
+
+  function setActiveTab(tab: PertencerTab) {
+    setSearchParams(tab === 'guests' ? {} : { tab }, { replace: true })
+  }
 
   function openHistoryAgenda(edition: Event) {
     setError(''); setNotice('')
@@ -184,6 +201,32 @@ export function PertencerPage() {
     setNotice('Presença da edição atualizada.')
     if (activeTab === 'history') await loadHistory()
     else await loadEventAndGuests()
+  }
+
+  async function deleteDecision() {
+    const decisionId = decisionToDelete?.decision?.id
+    if (!supabase || !isAdmin || !decisionId || deletingDecision) return
+
+    setDeletingDecision(true)
+    setDecisionDeleteError('')
+    setNotice('')
+    try {
+      const { error: deleteError } = await supabase.rpc('admin_delete_staff_decision', { p_decision_id: decisionId })
+      if (deleteError && deleteError.code !== 'P0002') {
+        setDecisionDeleteError('Não foi possível excluir a decisão. Verifique sua conexão e tente novamente.')
+        return
+      }
+    } catch {
+      setDecisionDeleteError('Não foi possível confirmar a exclusão. Verifique sua conexão e tente novamente.')
+      return
+    } finally {
+      setDeletingDecision(false)
+    }
+
+    setDecisionToDelete(null)
+    setInvitations(current => current.filter(item => item.decision?.id !== decisionId))
+    setNotice('Decisão excluída. O acompanhamento e os convites vinculados foram removidos.')
+    await loadEventAndGuests()
   }
 
   async function saveAgenda() {
@@ -296,7 +339,7 @@ export function PertencerPage() {
     if (!supabase || !event || !isAdmin) return
     setDecisionCandidatesLoading(true); setEventActionError('')
     const [decisionsResult, invitationsResult] = await Promise.all([
-      supabase.from('decisions').select('id,person_id,decision_type,decided_on,person:people!decisions_person_id_fkey(full_name),follow_up:follow_ups!follow_ups_decision_id_person_id_fkey(id)').order('decided_on', { ascending: false }),
+      supabase.from('decisions').select('id,person_id,decision_type,decided_on,person:people!decisions_person_id_fkey(full_name),follow_up:follow_ups!follow_ups_decision_id_person_id_fkey(id,status)').order('decided_on', { ascending: false }),
       supabase.from('event_invitations').select('person_id').eq('event_id', event.id),
     ])
     if (decisionsResult.error || invitationsResult.error) {
@@ -306,13 +349,14 @@ export function PertencerPage() {
     const normalizeRelation = <T,>(value: T | T[] | null) => Array.isArray(value) ? value[0] ?? null : value
     const invitedPeople = new Set((invitationsResult.data ?? []).map(row => row.person_id))
     const seenPeople = new Set<string>()
-    const rows = decisionsResult.data as unknown as Array<{ id: string; person_id: string; decision_type: string; decided_on: string; person: { full_name: string } | { full_name: string }[] | null; follow_up: { id: string } | { id: string }[] | null }>
+    type CandidateFollowUp = { id: string; status: string }
+    const rows = decisionsResult.data as unknown as Array<{ id: string; person_id: string; decision_type: string; decided_on: string; person: { full_name: string } | { full_name: string }[] | null; follow_up: CandidateFollowUp | CandidateFollowUp[] | null }>
     const candidates: DecisionCandidate[] = []
     for (const row of rows) {
       if (invitedPeople.has(row.person_id) || seenPeople.has(row.person_id)) continue
       const person = normalizeRelation(row.person)
       const followUp = normalizeRelation(row.follow_up)
-      if (!person || !followUp) continue
+      if (!person || !followUp || followUp.status === 'archived') continue
       seenPeople.add(row.person_id)
       candidates.push({ id: row.id, personId: row.person_id, followUpId: followUp.id, name: person.full_name, decision: row.decision_type === 'acceptance' ? 'Aceitação de Jesus' : 'Reconciliação', decisionDate: formatDate(row.decided_on) })
     }
@@ -354,16 +398,29 @@ export function PertencerPage() {
     <PageHeader icon={Coffee} eyebrow="MÓDULO PERTENCER · CONECTADO AO SUPABASE" title="Projeto Pertencer" description="Café de integração e fraternidade." actions={<div className="flex items-center gap-3 sm:pl-5"><span className="grid size-10 place-items-center rounded-xl bg-[#F0E6D2] text-[#8A6729]"><CalendarDays size={18}/></span><div><p className="text-xs text-[#81796D]">Próxima edição</p><p className="mt-1 text-sm font-semibold text-[#29251E]">{event ? formatDate(event.event_date) : 'Não agendada'}</p></div></div>}/>
     <section className="rounded-2xl border border-[#D9CCB2] bg-white p-4 shadow-[0_3px_14px_rgba(0,0,0,.035)] sm:p-6">
       <div className="flex items-start justify-between gap-2 border-b border-[#E5DDCF] pb-4"><div className="min-w-0"><p className="flex items-center gap-2 text-xs font-medium text-[#8A6729]"><CalendarDays size={15}/>{event?.title ?? 'Edição do Projeto Pertencer'}</p><h2 className="mt-2 text-xl font-semibold tracking-tight sm:text-2xl">{event ? `Próximo Café: ${formatDate(event.event_date)}` : 'Nenhuma edição futura cadastrada'}</h2></div>{isAdmin && event && <details className="group relative shrink-0"><summary aria-label="Ações da edição" title="Ações da edição" className="grid size-10 cursor-pointer list-none place-items-center rounded-lg border border-[#E5DDCF] bg-white text-[#34322E] hover:bg-[#FBF9F4] [&::-webkit-details-marker]:hidden"><MoreVertical size={19}/></summary><div className="absolute right-0 top-11 z-20 min-w-52 rounded-xl border border-[#E5DDCF] bg-white p-1.5 shadow-xl"><button type="button" onClick={() => { setShowDecisionPicker(true); setDecisionSearch(''); void loadDecisionCandidates() }} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm font-medium text-[#6B4F1D] hover:bg-[#F7F2E8]"><Plus size={15}/>Adicionar decisão</button><button type="button" onClick={startEventEdit} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-[#34322E] hover:bg-[#F7F2E8]"><Pencil size={15}/>Editar edição</button><button type="button" onClick={() => { setEventActionError(''); setConfirmDeleteEvent(true) }} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-[#9B3B32] hover:bg-[#FFF1EF]"><Trash2 size={15}/>Excluir edição</button><button type="button" onClick={() => { setError(''); setConfirmCloseEvent(true) }} className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-[#9B3B32] hover:bg-[#FFF1EF]"><XCircle size={15}/>Encerrar edição</button></div></details>}</div>
-      <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-5 sm:gap-3"><Metric icon={UsersRound} label="Convidados" value={counts.all} color="status-neutral"/><Metric icon={Clock3} label="Pendente" value={counts.pending} color="status-pending"/><Metric icon={Clock3} label="Não respondido" value={counts.no_response} color="status-pending"/><Metric icon={XCircle} label="Não vai comparecer" value={counts.declined} color="status-negative"/><Metric icon={CheckCircle2} label="Vai comparecer" value={counts.confirmed} color="status-positive"/></div>
+      <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-6 sm:gap-3"><Metric icon={UsersRound} label="Convidados" value={counts.all} color="status-neutral"/><Metric icon={Clock3} label="Pendente" value={counts.pending} color="status-pending"/><Metric icon={Clock3} label="Não respondido" value={counts.no_response} color="status-pending"/><Metric icon={XCircle} label="Não vai comparecer" value={counts.declined} color="status-negative"/><Metric icon={CheckCircle2} label="Vai comparecer" value={counts.confirmed} color="status-positive"/><Metric icon={Archive} label="Arquivados" value={counts.archived} color="status-neutral"/></div>
     </section>
     <PageTabs ariaLabel="Seções do Projeto Pertencer" activeId={activeTab} onChange={tab => { setHistoryAgenda(null); setActiveTab(tab) }} tabs={tabs}/>
 
     {activeTab === 'guests' && <>
       <div className="flex flex-col gap-2 rounded-xl border border-[#E5DDCF] bg-white p-3 sm:flex-row sm:items-center sm:gap-3 sm:px-4"><div className="flex min-w-0 items-center gap-2 overflow-x-auto pb-1 text-xs"><span className="shrink-0 text-[#68645C]">Filtro rápido:</span>{(['all', ...editableInvitationStatuses] as Filter[]).map(value => <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)} className={`shrink-0 rounded-full px-3 py-1.5 font-medium ${filter === value ? 'bg-[#EBDCBB] text-[#6B4F1D]' : 'bg-[#F7F2E8] text-[#68645C]'}`}>{value === 'all' ? `Todos (${counts.all})` : `${label[value]} (${counts[value]})`}</button>)}</div></div>
       <section className="overflow-hidden rounded-2xl border border-[#D9CCB2] bg-white shadow-[0_3px_14px_rgba(0,0,0,.035)]"><div className="border-b border-[#E5DDCF] p-3.5 sm:px-4"><label className="relative block w-full sm:max-w-[290px]"><span className="sr-only">Buscar por nome ou contato</span><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#68645C]"/><input className="h-10 w-full rounded-xl border border-[#D9CCB2] bg-white pl-9 pr-3 text-sm outline-none focus:border-[#C2A35E]" value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar por nome ou contato..."/></label></div>
-        <div className="overflow-x-auto"><table className="w-full min-w-[560px] border-collapse text-left text-sm"><thead className="bg-[#F7F2E8] text-xs font-semibold text-[#34322E]"><tr><th className="px-4 py-3">Nome</th><th className="px-3 py-3">Status do convite</th><th className="px-3 py-3">Check-in</th></tr></thead><tbody>{filtered.map(item => <tr key={item.id} className="border-t border-[#E5DDCF] align-middle"><td className="px-4 py-3"><p className="font-semibold">{item.name}</p><p className="mt-0.5 text-xs text-[#68645C]">{item.phone}</p></td><td className="px-3 py-3">{isAdmin ? <select aria-label={`Status do convite de ${item.name}`} value={item.confirmation} disabled={savingStatusId === item.id} onChange={e => { if (e.target.value !== 'absent') void updateInvitationStatus(item, e.target.value as Exclude<InvitationStatus, 'absent'>) }} className={`h-9 max-w-[190px] rounded-lg border px-2 text-xs font-medium ${tone[item.confirmation]} disabled:opacity-60`}><option value="absent" disabled>{label.absent} (histórico)</option>{editableInvitationStatuses.map(status => <option key={status} value={status}>{label[status]}</option>)}</select> : <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-medium ${tone[item.confirmation]}`}>{label[item.confirmation]}</span>}</td><td className="px-3 py-3">{isAdmin ? <select aria-label={`Check-in de ${item.name}`} value={item.attended ? 'true' : 'false'} disabled={savingCheckinId === item.id} onChange={e => void updateCheckin(item.id, e.target.value === 'true')} className={`h-9 rounded-lg border px-2 text-xs font-medium ${item.attended ? 'status-positive' : 'status-negative'} disabled:opacity-60`}><option value="true">Veio</option><option value="false">Não veio</option></select> : item.attended ? <span className="status-positive inline-flex rounded-full border px-2.5 py-1 text-xs">Veio</span> : <span className="status-negative inline-flex rounded-full border px-2.5 py-1 text-xs">Não veio</span>}</td></tr>)}</tbody></table>{loading ? <p className="px-5 py-10 text-center text-sm text-[#68645C]">Carregando dados...</p> : filtered.length === 0 && <p className="px-5 py-10 text-center text-sm text-[#68645C]">Nenhum convite encontrado para esta edição.</p>}</div>
+        <div className="overflow-x-auto"><table className="w-full min-w-[560px] border-collapse text-left text-sm"><thead className="bg-[#F7F2E8] text-xs font-semibold text-[#34322E]"><tr><th className="px-4 py-3">Nome</th><th className="px-3 py-3">Status do convite</th><th className="px-3 py-3">Check-in</th></tr></thead><tbody>{filtered.map(item => <tr key={item.id} className="border-t border-[#E5DDCF] align-middle"><td className="px-4 py-3"><p className="font-semibold">{item.name}</p><p className="mt-0.5 text-xs text-[#68645C]">{item.phone}</p>
+          {isAdmin && item.decision && <button type="button" aria-label={`Excluir decisão de ${item.name}`} onClick={() => { setDecisionDeleteError(''); setDecisionToDelete(item) }} className="mt-1 inline-flex min-h-9 items-center gap-1.5 rounded-lg px-1 text-xs font-medium text-[#9B3B32] hover:bg-[#FFF1EF]">
+            <Trash2 size={14}/> Excluir decisão
+          </button>}
+        </td><td className="px-3 py-3">{isAdmin ? <select aria-label={`Status do convite de ${item.name}`} value={item.confirmation} disabled={savingStatusId === item.id} onChange={e => { if (e.target.value !== 'absent') void updateInvitationStatus(item, e.target.value as Exclude<InvitationStatus, 'absent'>) }} className={`h-9 max-w-[190px] rounded-lg border px-2 text-xs font-medium ${tone[item.confirmation]} disabled:opacity-60`}><option value="absent" disabled>{label.absent} (histórico)</option>{editableInvitationStatuses.map(status => <option key={status} value={status}>{label[status]}</option>)}</select> : <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-medium ${tone[item.confirmation]}`}>{label[item.confirmation]}</span>}</td><td className="px-3 py-3">{isAdmin ? <select aria-label={`Check-in de ${item.name}`} value={item.attended ? 'true' : 'false'} disabled={savingCheckinId === item.id} onChange={e => void updateCheckin(item.id, e.target.value === 'true')} className={`h-9 rounded-lg border px-2 text-xs font-medium ${item.attended ? 'status-positive' : 'status-negative'} disabled:opacity-60`}><option value="true">Veio</option><option value="false">Não veio</option></select> : item.attended ? <span className="status-positive inline-flex rounded-full border px-2.5 py-1 text-xs">Veio</span> : <span className="status-negative inline-flex rounded-full border px-2.5 py-1 text-xs">Não veio</span>}</td></tr>)}</tbody></table>{loading ? <p className="px-5 py-10 text-center text-sm text-[#68645C]">Carregando dados...</p> : filtered.length === 0 && <p className="px-5 py-10 text-center text-sm text-[#68645C]">Nenhum convite encontrado para esta edição.</p>}</div>
         <div className="border-t border-[#E5DDCF] bg-[#FBF9F4] px-4 py-3 text-xs text-[#68645C]">Exibindo {filtered.length} de {invitations.length} convidados</div></section>
     </>}
+
+    {isAdmin && decisionToDelete?.decision && <DeleteDecisionDialog
+      personName={decisionToDelete.name}
+      decisionDetails={`${decisionToDelete.decision.label} · ${decisionToDelete.decision.date}`}
+      deleting={deletingDecision}
+      error={decisionDeleteError}
+      onCancel={() => setDecisionToDelete(null)}
+      onConfirm={() => void deleteDecision()}
+    />}
 
     {activeTab === 'agenda' && <section className="space-y-5 rounded-2xl border border-[#D9CCB2] bg-white p-4 shadow-[0_3px_14px_rgba(0,0,0,.035)] sm:p-6">
       <header><p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[#8A6729]"><ClipboardList size={15}/> Roteiro do café</p><h2 className="mt-2 text-xl font-semibold">Programação e voluntários</h2><p className="mt-1 text-sm text-[#68645C]">{agendaEvent ? `${agendaEvent.title} · ${formatDate(agendaEvent.event_date)}` : 'Cadastre uma edição para definir os responsáveis.'}</p></header>

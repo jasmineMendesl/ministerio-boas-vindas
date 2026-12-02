@@ -16,19 +16,20 @@ type Props = {
   service: string
   volunteers: { id: string; display_name: string }[]
   schedules: HistorySchedule[]
+  unavailable?: ReadonlySet<string>
   saving: boolean
   error: string
   onCancel: () => void
   onSave: (assignments: NewScheduleAssignment[]) => void
 }
 
-export function CreateScheduleDialog({ date, service, volunteers, schedules, saving, error, onCancel, onSave }: Props) {
+export function CreateScheduleDialog({ date, service, volunteers, schedules, unavailable, saving, error, onCancel, onSave }: Props) {
   const [assignments, setAssignments] = useState<NewScheduleAssignment[]>([])
   const [validationError, setValidationError] = useState('')
   const dialogRef = useRef<HTMLElement>(null)
   const target = { id: 'new-schedule', service_date: date, service_label: service, assignments: [] }
   const volunteersInOtherServices = volunteerIdsInOtherServices(schedules, date)
-  const availableVolunteers = volunteers.filter(person => !volunteersInOtherServices.has(person.id))
+  const availableVolunteers = volunteers.filter(person => !volunteersInOtherServices.has(person.id) && !unavailable?.has(person.id))
   const primaryIds = new Set(assignments.filter(item => item.ministry_role === 'portaria' || item.ministry_role === 'seat_direction').map(item => item.volunteer_profile_id))
   const selectedCount = primaryIds.size
   const repeatedVolunteers = volunteers.filter(person => primaryIds.has(person.id) && servedSameServiceLastWeek(schedules, target, person.id))
@@ -46,6 +47,9 @@ export function CreateScheduleDialog({ date, service, volunteers, schedules, sav
     if (saving) return
     setValidationError('')
     if (!selectedCount) { setValidationError('Selecione pelo menos um voluntário.'); return }
+    if (assignments.some(item => unavailable?.has(item.volunteer_profile_id))) {
+      setValidationError('Remova os voluntários indisponíveis nesta data antes de salvar.'); return
+    }
     onSave(assignments)
   }
 

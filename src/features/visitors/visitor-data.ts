@@ -158,12 +158,6 @@ export function filterVisitors(people: VisitorPerson[], query: string, month: nu
   })
 }
 
-export function buildPublicVisitorUrl(origin: string, basePath: string): string {
-  if (basePath === '/') return `${origin.replace(/\/$/, '')}/visitante`
-  const normalizedBase = `/${basePath.replace(/^\/+|\/+$/g, '')}/`
-  return `${origin.replace(/\/$/, '')}${normalizedBase}#/visitante`
-}
-
 export function formatVisitorPhone(phone: string): string {
   const digits = phone.replace(/\D/g, '')
   if (digits.startsWith('55') && digits.length === 13) return `(${digits.slice(2, 4)}) ${digits.slice(4, 9)}-${digits.slice(9)}`

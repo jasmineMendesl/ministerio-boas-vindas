@@ -10,15 +10,13 @@
     "test": "vitest run",
     "test:db": "node scripts/verify-supabase-migration.mjs",
     "db:push": "supabase db push --remote",
-    "functions:deploy:visitor": "supabase functions deploy public-visitor-register",
-    "functions:deploy:notifications": "supabase functions deploy notify-schedule-published && supabase functions deploy notify-extra-schedule && supabase functions deploy notify-pertencer-volunteers && supabase functions deploy notify-decision-created && supabase functions deploy public-visitor-register"
+    "functions:deploy:notifications": "supabase functions deploy notify-schedule-published && supabase functions deploy notify-extra-schedule && supabase functions deploy notify-pertencer-volunteers && supabase functions deploy notify-decision-created"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.57.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.468.0",
-    "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^7.18.5",
@@ -30,7 +28,6 @@
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.8",
     "@types/node": "^26.6.6",
-    "@types/qrcode": "^1.5.6",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^6.2.1",

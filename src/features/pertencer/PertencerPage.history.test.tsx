@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router-dom'
 import { PertencerPage } from './PertencerPage'
 
 const mocks = vi.hoisted(() => ({ from: vi.fn(), insert: vi.fn(), upsert: vi.fn(), invoke: vi.fn() }))
@@ -33,7 +34,7 @@ it.each([
     }
     return query
   })
-  render(<PertencerPage />)
+  render(<MemoryRouter><PertencerPage /></MemoryRouter>)
   await screen.findByText('Nenhum convite encontrado para esta edição.')
   fireEvent.click(screen.getByRole('tab', { name: tab }))
   const date = screen.getByLabelText('Data do café') as HTMLInputElement

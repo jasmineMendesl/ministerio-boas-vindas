@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Download, MessageSquareText, Trash2, UsersRound } from 'lucide-react'
+import { additionalScheduleObservation, scheduleDressCode } from './schedule-observation'
+import { ScheduleReadingConfirmation } from './ScheduleReadingConfirmation'
 
 type HistoryVolunteer = { display_name: string }
 type HistoryAssignment = { id: string; volunteer_profile_id: string; ministry_role: string; volunteer?: HistoryVolunteer }
@@ -17,6 +19,8 @@ export type HistorySchedule = {
 
 type Props = {
   canViewAttendance?: boolean
+  viewerId?: string
+  initialScheduleId?: string | null
   schedules: HistorySchedule[]
   expandedScheduleIds: string[]
   onToggleSchedule: (scheduleId: string) => void
@@ -35,14 +39,13 @@ function monthLabel(month: string) {
   return new Date(`${month}-15T12:00:00`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
 }
 
-export function ScheduleHistoryTable({ canViewAttendance = false, schedules, expandedScheduleIds, onToggleSchedule, onDeleteSchedule }: Props) {
+export function ScheduleHistoryTable({ canViewAttendance = false, viewerId, initialScheduleId, schedules, expandedScheduleIds, onToggleSchedule, onDeleteSchedule }: Props) {
   const columns = canViewAttendance
     ? 'grid-cols-[95px_minmax(180px,1.4fr)_minmax(120px,1fr)_120px_75px_115px_160px]'
     : 'grid-cols-[95px_minmax(180px,1.4fr)_minmax(120px,1fr)_120px_115px_110px]'
   const months = useMemo(() => [...new Set(schedules.map(schedule => schedule.service_date.slice(0, 7)))].sort().reverse(), [schedules])
-  const [month, setMonth] = useState('')
+  const [month, setMonth] = useState(() => schedules.find(schedule => schedule.id === initialScheduleId)?.service_date.slice(0, 7) ?? months[0] ?? '')
   const [serviceFilter, setServiceFilter] = useState('all')
-  const [page, setPage] = useState(1)
 
   useEffect(() => {
     if (!months.length) { setMonth(''); return }
@@ -53,6 +56,10 @@ export function ScheduleHistoryTable({ canViewAttendance = false, schedules, exp
   const filtered = monthSchedules.filter(schedule => serviceFilter === 'all' || schedule.service_label === serviceFilter)
     .sort((a, b) => b.service_date.localeCompare(a.service_date) || a.service_label.localeCompare(b.service_label))
   const pageSize = 8
+  const [page, setPage] = useState(() => {
+    const scheduleIndex = filtered.findIndex(schedule => schedule.id === initialScheduleId)
+    return scheduleIndex < 0 ? 1 : Math.floor(scheduleIndex / pageSize) + 1
+  })
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize))
   useEffect(() => { setPage(current => Math.min(current, pageCount)) }, [pageCount])
   const pageSchedules = filtered.slice((page - 1) * pageSize, page * pageSize)
@@ -108,16 +115,18 @@ export function ScheduleHistoryTable({ canViewAttendance = false, schedules, exp
     <div className="overflow-x-auto px-4 sm:px-5"><div className="min-w-[760px]">
       <div className={`grid ${columns} gap-3 border-y border-[#EEE8DC] py-3 text-[11px] font-medium uppercase tracking-wide text-[#81796D]`}><span>Data</span><span>Culto &amp; horário</span><span>Líder &amp; apoio</span><span>Equipe / total</span>{canViewAttendance && <span>Faltas</span>}<span>Visitantes</span><span className="text-right">Ações</span></div>
       {pageSchedules.map(schedule => {
-        const volunteerCount = new Set(schedule.assignments.map(item => item.volunteer_profile_id)).size
+        const volunteers = new Map(schedule.assignments.map(item => [item.volunteer_profile_id, item.volunteer?.display_name ?? 'Voluntário']))
+        const volunteerCount = volunteers.size
         const absenceCount = schedule.attendance.filter(item => item.was_absent).length
         const leader = schedule.assignments.find(item => item.ministry_role === 'leader')?.volunteer?.display_name
         const support = schedule.assignments.find(item => item.ministry_role === 'support')?.volunteer?.display_name
         const expanded = expandedScheduleIds.includes(schedule.id)
+        const additionalObservation = additionalScheduleObservation(schedule.special_observation)
         const assignedRoleKeys = [...new Set(schedule.assignments.map(item => item.ministry_role))]
         return <div key={schedule.id} className="border-b border-[#F1EEE8]">
           <div className={`grid min-h-[66px] ${columns} items-center gap-3 py-2.5 text-sm text-[#34322E]`}>
             <span className="font-medium">{new Date(`${schedule.service_date}T12:00:00`).toLocaleDateString('pt-BR')}</span>
-            <span><span className="block font-medium">{schedule.service_label}</span>{schedule.special_observation && <span className="mt-0.5 block text-xs text-[#81796D]">Com observação</span>}</span>
+            <span><span className="block font-medium">{schedule.service_label}</span>{additionalObservation && <span className="mt-0.5 block text-xs text-[#81796D]">Com observação</span>}</span>
             <span><span className="block">{leader ?? '—'}</span>{support && <span className="mt-0.5 block text-xs text-[#81796D]">Apoio: {support}</span>}</span>
             <span><span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs ${schedule.published_at ? 'bg-emerald-50 text-emerald-800' : 'bg-[#FBF9F4] text-[#68645C]'}`}><UsersRound size={12}/>{volunteerCount} voluntários</span></span>
             {canViewAttendance && <span className={absenceCount ? 'font-semibold text-[#A2483E]' : 'text-[#81796D]'}>{absenceCount}</span>}
@@ -125,7 +134,11 @@ export function ScheduleHistoryTable({ canViewAttendance = false, schedules, exp
             <span className="flex items-center justify-end gap-2"><button type="button" aria-expanded={expanded} onClick={() => onToggleSchedule(schedule.id)} className="whitespace-nowrap text-sm font-medium text-[#7B571F] hover:underline">{expanded ? 'Fechar' : 'Ver escala'} <span aria-hidden="true">→</span></button>{onDeleteSchedule && <button type="button" title="Excluir escala" aria-label={`Excluir escala do histórico de ${schedule.service_label} em ${schedule.service_date}`} onClick={() => onDeleteSchedule(schedule.id)} className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-lg text-[#8B3C32] hover:bg-red-50"><Trash2 size={16}/></button>}</span>
           </div>
           {expanded && <div className="mb-3 overflow-hidden rounded-xl border border-[#E5DDCF] bg-white">
-            {schedule.special_observation && <aside className="border-b border-[#EEE8DC] bg-[#FBF6E9] p-4"><p className="flex items-center gap-2 text-sm font-semibold text-[#6B4F1D]"><MessageSquareText size={16}/>Observação desta escala</p><p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-[#4E493F]">{schedule.special_observation}</p></aside>}
+            <aside className="border-b border-[#EEE8DC] bg-[#FBF6E9] p-4">
+              <p className="flex items-center gap-2 text-sm font-semibold text-[#6B4F1D]"><MessageSquareText size={16}/>Observação desta escala</p>
+              <p className="mt-2 text-sm leading-6 text-[#4E493F]">{scheduleDressCode}</p>
+              {additionalObservation && <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-[#4E493F]">{additionalObservation}</p>}
+            </aside>
             <div className="divide-y divide-[#EEE8DC]">{[
               { title: 'Funções principais', roles: mainRoles },
               { title: 'Responsabilidades complementares', roles: extraRoles },
@@ -134,6 +147,9 @@ export function ScheduleHistoryTable({ canViewAttendance = false, schedules, exp
               if (!roleKeys.length) return null
               return <section key={group.title}><h3 className="bg-[#F7F2E8] px-4 py-2 text-xs font-semibold uppercase tracking-wide text-[#8A6729]">{group.title}</h3>{roleKeys.map(key => <div key={key} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5"><span className="text-sm font-medium">{group.roles[key]}</span><span className="flex flex-wrap gap-2">{schedule.assignments.filter(item => item.ministry_role === key).map(item => <span key={item.id} className="rounded-full bg-[#F7F2E8] px-3 py-1 text-sm">{item.volunteer?.display_name ?? 'Voluntário'}</span>)}</span></div>)}</section>
             })}</div>
+            {schedule.published_at && viewerId && (canViewAttendance || volunteers.has(viewerId)) && <div className="border-t border-[#EEE8DC] p-4">
+              <ScheduleReadingConfirmation scheduleId={schedule.id} kind="service" volunteers={[...volunteers].map(([id, name]) => ({ id, name }))} viewerId={viewerId} isAdmin={canViewAttendance}/>
+            </div>}
           </div>}
         </div>
       })}

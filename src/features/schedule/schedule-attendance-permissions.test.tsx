@@ -20,7 +20,7 @@ describe('attendance access', () => {
         ministry_schedule_attendance: [{ schedule_id: 'schedule-1', volunteer_profile_id: 'user-1', was_absent: true }],
       }
       const query = {
-        select: () => query, order: () => query, eq: () => query,
+        select: () => query, order: () => query, eq: () => query, gte: () => query,
         then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: rows[table] ?? [], error: null }).then(resolve),
       }
       return query
@@ -37,6 +37,8 @@ describe('attendance access', () => {
       expect(screen.queryByRole('region', { name: /Presença e faltas/ })).toBeNull()
       expect(screen.queryByText('Falta')).toBeNull()
       expect(mocks.from).not.toHaveBeenCalledWith('ministry_schedule_attendance')
+      expect(mocks.from).not.toHaveBeenCalledWith('ministry_schedule_unavailability')
+      expect(screen.queryByText('Indisponibilidade de voluntários')).toBeNull()
       expect(screen.getByText('Portaria')).toBeTruthy()
     }
   })

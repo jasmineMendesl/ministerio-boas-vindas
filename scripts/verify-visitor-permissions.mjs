@@ -5,6 +5,7 @@ import { PGlite } from '@electric-sql/pglite'
 const db = new PGlite()
 try {
   await db.exec(`
+    set time zone 'America/Sao_Paulo';
     create role anon nologin;
     create role authenticated nologin;
     create role service_role nologin bypassrls;
@@ -21,11 +22,24 @@ try {
     '202611120001_admin_only_visitor_edit_delete.sql',
   ]) await db.exec(await readFile(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8'))
 
+  await db.exec('set role service_role')
+  await db.query("select public.register_public_visitor_details('Visitante antigo', '+5511999990002', current_date, true, 'Pedido anterior')")
+  await db.exec('reset role')
+  const oldVisit = (await db.query("select v.id from public.visitors v join public.people p on p.id = v.person_id where p.phone_normalized = '+5511999990002'")).rows[0].id
+  await db.exec(await readFile(new URL('../supabase/migrations/202612010002_disable_public_visitor_registration.sql', import.meta.url), 'utf8'))
+  await db.exec('set role service_role')
+  await assert.rejects(() => db.query("select public.register_public_visitor('Visitor', '+5511999990003')"), error => error.code === '42501')
+  await assert.rejects(() => db.query("select public.register_public_visitor_details('Visitor', '+5511999990003', current_date, true, null)"), error => error.code === '42501')
+  await assert.rejects(() => db.query("select public.consume_public_visitor_rate_limit(repeat('b', 64))"), error => error.code === '42501')
+  await db.exec('reset role')
+
   const admin = '10000000-0000-4000-8000-000000000001'
   const team = '10000000-0000-4000-8000-000000000002'
   await db.query('insert into auth.users(id) values ($1), ($2)', [admin, team])
   await db.query("insert into public.profiles(id, display_name, role) values ($1, 'Admin', 'admin'), ($2, 'Equipe', 'team')", [admin, team])
   await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${team}', false)`)
+  assert.equal((await db.query('select source from public.visitors where id = $1', [oldVisit])).rows[0].source, 'qr')
+  assert.equal((await db.query('select request_text from public.visitor_prayer_requests where visitor_id = $1', [oldVisit])).rows[0].request_text, 'Pedido anterior')
   const visit = (await db.query("select public.register_staff_visitor_details('Visitante original', '+5511999990001', current_date, false, 'Pedido') as id")).rows[0].id
   const person = (await db.query('select person_id from public.visitors where id = $1', [visit])).rows[0].person_id
   await db.query("insert into public.visitor_staff_notes(person_id, note) values ($1, 'Observacao da equipe')", [person])

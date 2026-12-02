@@ -15,7 +15,7 @@ describe('schedule deletion', () => {
     mocks.remove.mockReturnValue({ eq: () => ({ select: async () => mocks.result }) })
     mocks.from.mockImplementation((table: string) => {
       const query = {
-        select: () => query, order: () => query, eq: () => query, delete: mocks.remove,
+        select: () => query, order: () => query, eq: () => query, gte: () => query, delete: mocks.remove,
         then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: table === 'ministry_schedules' ? [{
           id: 'schedule-1', service_date: mocks.date, service_label: 'Domingo às 10h', published_at: null, special_observation: null,
         }] : [], error: null }).then(resolve),

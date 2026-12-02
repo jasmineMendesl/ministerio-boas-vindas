@@ -20,9 +20,13 @@ try {
     '202611050003_two_role_access_model.sql', '202611060002_ministry_schedules_and_auth_profiles.sql',
     '202611060003_background_web_push.sql', '202611090002_schedule_role_catalog.sql',
     '202611090003_schedule_portaria_limit.sql', '202611090004_schedule_observations.sql',
-    '202611090005_schedule_attendance.sql', '202611120003_fix_schedule_cascade_delete.sql',
-    '202611120004_create_schedule_with_assignments.sql',
-    '202611250001_allow_flexible_portaria_teams.sql',
+    '202611090005_schedule_attendance.sql',
+    '202611100001_extra_schedules.sql', '202611100003_extra_schedule_members_and_time.sql',
+    '202611120003_fix_schedule_cascade_delete.sql', '202611120004_create_schedule_with_assignments.sql',
+    // Production already had flexible Portaria teams before assignment removal was deployed.
+    '202611250001_allow_flexible_portaria_teams.sql', '202611240001_remove_schedule_assignment.sql',
+    '202612010003_schedule_volunteer_unavailability.sql',
+    '202612010004_schedule_read_confirmations.sql',
   ]) await db.exec(await readFile(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8'))
   const ids = Array.from({ length: 7 }, (_, index) => `10000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`)
   for (const id of ids) await db.query('insert into auth.users(id) values ($1)', [id])
@@ -57,7 +61,80 @@ try {
   await db.query('update public.profiles set active = false where id = $1', [team])
   await db.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${admin}', false)`)
   await assertNoPartialSave('2026-11-22', assignments, /active volunteers/)
+
+  const otherVolunteer = ids[2]
+  await db.query("insert into public.ministry_schedule_assignments (schedule_id, volunteer_profile_id, ministry_role) values ($1, $2, 'seat_direction')", [schedule, otherVolunteer])
+  const support = (await db.query("insert into public.ministry_schedule_assignments (schedule_id, volunteer_profile_id, ministry_role) values ($1, $2, 'support') returning id", [schedule, otherVolunteer])).rows[0].id
+  const assigned = await db.query('select id, ministry_role from public.ministry_schedule_assignments where schedule_id = $1 and volunteer_profile_id = $2', [schedule, team])
+  const primary = assigned.rows.find(row => row.ministry_role === 'portaria').id
+  const remove = id => db.query('select public.remove_ministry_schedule_assignment($1) as id', [id])
+  await db.exec(`select set_config('request.jwt.claim.sub', '${otherVolunteer}', false)`)
+  await assert.rejects(() => remove(primary), /Not authorized/)
+  await db.exec(`select set_config('request.jwt.claim.sub', '${admin}', false)`)
+  assert.equal((await remove(support)).rows[0].id, support)
+  assert.deepEqual((await db.query('select ministry_role from public.ministry_schedule_assignments where schedule_id = $1 and volunteer_profile_id = $2', [schedule, otherVolunteer])).rows, [{ ministry_role: 'seat_direction' }])
+  assert.equal((await remove(primary)).rows[0].id, primary)
+  assert.deepEqual((await db.query('select volunteer_profile_id from public.ministry_schedule_assignments where schedule_id = $1', [schedule])).rows, [{ volunteer_profile_id: otherVolunteer }])
+  assert.deepEqual((await db.query('select volunteer_profile_id from public.ministry_schedule_attendance where schedule_id = $1', [schedule])).rows, [{ volunteer_profile_id: otherVolunteer }])
+  await assert.rejects(() => remove(primary), /Schedule assignment not found/)
+
+  const blockedDate = '2099-12-12'
+  const existingDate = '2099-12-13'
+  const existingSchedule = (await call(existingDate, [{ volunteer_profile_id: otherVolunteer, ministry_role: 'portaria' }])).rows[0].id
+  const markUnavailable = date => db.query(`
+    insert into public.ministry_schedule_unavailability (unavailable_on, volunteer_profile_id) values ($1, $2)
+    on conflict (unavailable_on, volunteer_profile_id) do nothing
+  `, [date, otherVolunteer])
+  await markUnavailable(blockedDate)
+  await markUnavailable(blockedDate)
+  await markUnavailable(existingDate)
+  assert.equal((await db.query('select count(*)::int as count from public.ministry_schedule_unavailability')).rows[0].count, 2)
+  assert.equal((await db.query('select count(*)::int as count from public.ministry_schedule_assignments where schedule_id = $1', [existingSchedule])).rows[0].count, 1)
+  await assertNoPartialSave(blockedDate, [{ volunteer_profile_id: otherVolunteer, ministry_role: 'portaria' }], error => error.code === 'P0409')
+  const otherSchedule = (await call(blockedDate, [{ volunteer_profile_id: ids[3], ministry_role: 'portaria' }])).rows[0].id
+  await assert.rejects(() => db.query("insert into public.ministry_schedule_assignments (schedule_id, volunteer_profile_id, ministry_role) values ($1, $2, 'portaria')", [otherSchedule, otherVolunteer]), error => error.code === 'P0409')
+  const saveExtra = date => db.query("select public.save_extra_schedule('Encontro', $1, '10:00', 1, array[$2::uuid])", [date, otherVolunteer])
+  await assert.rejects(() => saveExtra(blockedDate), error => error.code === 'P0409')
+  await saveExtra('2099-12-14')
+
+  await db.exec(`select set_config('request.jwt.claim.sub', '${otherVolunteer}', false)`)
+  assert.equal((await db.query('select * from public.ministry_schedule_unavailability')).rows.length, 0)
+  await assert.rejects(() => markUnavailable('2099-12-15'), error => error.code === '42501')
+  assert.equal((await db.query('delete from public.ministry_schedule_unavailability returning volunteer_profile_id')).rows.length, 0)
+  await db.exec(`select set_config('request.jwt.claim.sub', '${admin}', false)`)
+  await db.query('delete from public.ministry_schedule_unavailability where unavailable_on = $1 and volunteer_profile_id = $2', [blockedDate, otherVolunteer])
+  await db.query("insert into public.ministry_schedule_assignments (schedule_id, volunteer_profile_id, ministry_role) values ($1, $2, 'portaria')", [otherSchedule, otherVolunteer])
+  await saveExtra(blockedDate)
+  await markUnavailable('2020-02-10')
+  await call('2020-02-10', [{ volunteer_profile_id: otherVolunteer, ministry_role: 'portaria' }])
+
+  const extra = (await db.query('select id from public.ministry_extra_schedules where event_date = $1', [blockedDate])).rows[0].id
+  const confirmRead = async (id, kind = 'service') => (await db.query(
+    'select public.confirm_ministry_schedule_reading($1, $2) as confirmed_at', kind === 'service' ? [id, null] : [null, id],
+  )).rows[0].confirmed_at
+  const readConfirmations = () => db.query('select schedule_id, extra_schedule_id, volunteer_profile_id from public.ministry_schedule_read_confirmations')
+  await db.exec(`select set_config('request.jwt.claim.sub', '${otherVolunteer}', false)`)
+  await assert.rejects(() => confirmRead(otherSchedule), error => error.code === '42501')
+  await db.exec(`select set_config('request.jwt.claim.sub', '${admin}', false)`)
+  await db.query('update public.ministry_schedules set published_at = now() where id = $1', [otherSchedule])
+  await assert.rejects(() => confirmRead(otherSchedule), error => error.code === '42501')
+  await db.exec(`select set_config('request.jwt.claim.sub', '${otherVolunteer}', false)`)
+  const confirmedAt = await confirmRead(otherSchedule)
+  assert.ok(confirmedAt instanceof Date)
+  assert.deepEqual(await confirmRead(otherSchedule), confirmedAt)
+  assert.ok(await confirmRead(extra, 'extra') instanceof Date)
+  await assert.rejects(() => db.query('insert into public.ministry_schedule_read_confirmations (schedule_id, volunteer_profile_id) values ($1, $2)', [otherSchedule, ids[3]]), error => error.code === '42501')
+  await db.exec(`select set_config('request.jwt.claim.sub', '${ids[3]}', false)`)
+  await assert.rejects(() => confirmRead(extra, 'extra'), error => error.code === '42501')
+  await confirmRead(otherSchedule)
+  assert.deepEqual((await readConfirmations()).rows.map(row => row.volunteer_profile_id), [ids[3]])
+  await db.exec(`select set_config('request.jwt.claim.sub', '${admin}', false)`)
+  assert.equal((await readConfirmations()).rows.length, 3)
+
   console.log('Schedule creation verified: atomic save, flexible Portaria teams, roles and attendance, rollback on validation failures, active profiles and admin authorization.')
+  console.log('Assignment removal verified: dependent roles and attendance, other volunteers, missing assignments and admin authorization.')
+  console.log('Unavailability verified: admin-only access, day-specific restrictions, existing assignments preserved, and exclusions reversible.')
+  console.log('Reading confirmations verified: assigned volunteers only, published services, extras, no duplicate confirmation, and admin-only team visibility.')
 } finally {
   await db.close()
 }

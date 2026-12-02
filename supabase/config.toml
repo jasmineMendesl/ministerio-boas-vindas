@@ -1,8 +1,5 @@
 project_id = "projeto-pertencer"
 
-[functions.public-visitor-register]
-verify_jwt = false
-
 [functions.notify-schedule-published]
 verify_jwt = true
 
@@ -16,4 +13,7 @@ verify_jwt = true
 verify_jwt = true
 
 [functions.create-team-user]
+verify_jwt = false
+
+[functions.reset-team-password]
 verify_jwt = false

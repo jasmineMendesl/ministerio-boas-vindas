@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   addManualVisit,
-  buildPublicVisitorUrl,
   createDemoVisitors,
   filterVisitors,
   firstVisit,
@@ -47,10 +46,5 @@ describe('dados de demonstração do módulo de visitantes', () => {
     expect(filterVisitors(people, '90000-0002', 10, 2026).map(person => person.id)).toEqual(['demo-person-02'])
     expect(filterVisitors(people, 'demonstração', 11, 2026).map(person => person.id)).toEqual(['demo-person-03'])
     expect(firstVisit(people[0])).toBe(people[0].visits[0].registeredAt)
-  })
-
-  it('monta a URL compatível com rotas tradicionais e GitHub Pages', () => {
-    expect(buildPublicVisitorUrl('https://exemplo.org', '/')).toBe('https://exemplo.org/visitante')
-    expect(buildPublicVisitorUrl('https://exemplo.org/', '/ministerio-boas-vindas/')).toBe('https://exemplo.org/ministerio-boas-vindas/#/visitante')
   })
 })

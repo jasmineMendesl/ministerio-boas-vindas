@@ -7,7 +7,6 @@ import { DashboardPage } from '../features/dashboard/DashboardPage'
 import { VisitorsPage } from '../features/visitors/VisitorsPage'
 import { DecisionRegistrationPage, DecisionsModule, DecisionsPage } from '../features/decisions/DecisionsPage'
 import { PertencerPage } from '../features/pertencer/PertencerPage'
-import { PublicVisitorPage } from '../features/visitors/PublicVisitorPage'
 import { SchedulePage } from '../features/schedule/SchedulePage'
 import { ReportsPage } from '../features/reports/ReportsPage'
 import { UsersPage } from '../features/users/UsersPage'
@@ -26,7 +25,6 @@ export function App() {
   return (
     <Routes>
       <Route path="/login" element={<SignInPage />} />
-      <Route path="/visitante" element={<PublicVisitorPage />} />
       <Route element={<AuthGate />}>
         <Route element={<AppLayout />}>
           <Route index element={<DashboardPage />} />

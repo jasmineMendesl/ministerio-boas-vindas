@@ -8,9 +8,11 @@ A migration `202611120001_admin_only_visitor_edit_delete.sql` restringe a ediç�
 
 Para ativar no banco remoto, aplique as migrations com `npm run db:push` e publique o frontend atualizado. Para verificar as permissões localmente, execute `node scripts/verify-visitor-permissions.mjs`.
 
-## Campos adicionais no formulário público
+## Cadastro de visitantes
 
-A migration `202611050002_visitor_service_details.sql` adiciona a data do culto e o consentimento de contato à tabela `visitors`. Os pedidos de oração ficam em `visitor_prayer_requests`, com RLS habilitado e leitura restrita aos perfis admin e pastoral. A Edge Function atualizada chama uma RPC privada; aplique essa migration antes de publicar a nova versão da função e do frontend.
+A migration `202611050002_visitor_service_details.sql` adiciona a data do culto e o consentimento de contato à tabela `visitors`. Os pedidos de oração ficam em `visitor_prayer_requests`, com acesso protegido por RLS.
+
+A migration `202612010002_disable_public_visitor_registration.sql` desativa os pontos de acesso usados pela antiga Edge Function `public-visitor-register`. O cadastro passa pela RPC `register_staff_visitor_details` da equipe autenticada. Os registros históricos permanecem disponíveis.
 
 As migrations ficam aqui em ordem cronológica (`YYYYMMDDHHMMSS_descricao.sql`). A migration inicial verifica se os nomes planejados já existem e aborta em caso de colisão; ela não apaga nem altera tabelas existentes.
 
@@ -36,14 +38,6 @@ where email = 'TROQUE-PELO-EMAIL-DO-ADMIN'
 on conflict (id) do update set role = 'admin', active = true;
 ```
 
-## Edge Function pública
-
-Faça deploy de `public-visitor-register` com `npm run functions:deploy:visitor`. O `config.toml` desativa a validação de JWT do gateway somente para esse endpoint público. A função não oferece leitura pública e usa a secret key disponível no runtime Supabase para chamar RPCs restritas.
-
-Configure `VISITOR_ALLOWED_ORIGINS` com as origens exatas do app (localhost e domínio Vercel) e `VISITOR_IP_HASH_SECRET` com um segredo aleatório de pelo menos 32 caracteres, usando o painel de secrets da Edge Function ou `npx supabase secrets set`. Não salve esse segredo em arquivos versionados. A função combina honeypot, tempo mínimo de preenchimento, limite de 30 solicitações por IP por hora e HMAC do IP; o endereço IP bruto não é armazenado.
-
-O runtime Supabase disponibiliza as chaves administrativas para Edge Functions. Nunca copie uma secret/service-role key para `.env.local`, variáveis `VITE_*`, código cliente ou GitHub.
-
 ## Perfis e permissoes
 
 A migration 202611050003_two_role_access_model.sql substitui os perfis por apenas admin e team. Ela converte perfis existentes pastoral para team (sem elevar privilegios) e atualiza as politicas RLS. Admin pode gerenciar perfis e todos os registros. Team pode operar visitantes, decisoes e acompanhamentos, mas tem somente leitura em eventos e convites do Projeto Pertencer. O Dashboard e uma tela de consulta; nao possui operacoes de escrita. O frontend consulta o proprio perfil ativo e bloqueia contas sem role valido, enquanto RLS continua sendo a protecao efetiva no banco.
@@ -66,7 +60,7 @@ A migration `202611100002_extra_schedule_delete.sql` habilita a exclusão das es
 
 As mensagens das três escalas usam o mesmo padrão em `_shared/schedule-notifications.ts`. Cultos e Projeto Pertencer notificam cada voluntário com suas próprias funções em um único aviso. Escalas extras informam nome e horário. Quando houver observação, o aviso acrescenta “Atenção: essa escala tem observação.” sem substituir a mensagem da atribuição. Para publicar todas as alterações, aplique `npm run db:push` e execute `npm run functions:deploy:notifications`.
 
-A migration `202611060003_background_web_push.sql` cria as inscrições privadas por dispositivo e adiciona o estado de publicação das escalas. O cadastro público e o registro de novas decisões notificam somente perfis admin ativos que ativaram push; a publicação da escala notifica somente os voluntários atribuídos. Os avisos de visitante e decisão são genéricos e não incluem dados pessoais.
+A migration `202611060003_background_web_push.sql` cria as inscrições privadas por dispositivo e adiciona o estado de publicação das escalas. O registro de novas decisões notifica os perfis admin ativos que ativaram push. A publicação da escala notifica os voluntários atribuídos.
 
 Configure `VAPID_PUBLIC_KEY` e `VAPID_PRIVATE_KEY` como secrets das Edge Functions do Supabase. A chave pública fica em `src/lib/push-config.ts` e pode ser distribuída ao navegador; a chave privada nunca deve ir ao frontend ou ao GitHub. Publique as funções com `npm run functions:deploy:notifications`. Os usuários precisam ativar as notificações no dispositivo. Em iPhone/iPad, o site precisa ser adicionado à Tela de Início para receber Web Push.
 # Proteção contra decisões duplicadas

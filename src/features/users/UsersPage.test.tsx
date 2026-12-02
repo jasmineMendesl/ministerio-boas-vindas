@@ -14,19 +14,59 @@ it('creates a login with the volunteer details and submits a normalized phone', 
   fireEvent.click(screen.getByRole('tab', { name: 'Cadastrar usuário' }))
   const fields = {
     'Nome': 'Bruna Teste', 'E-mail': 'bruna@example.test', 'Telefone com DDD': '(11) 98765-4321',
-    'Data de nascimento': '1992-02-29', 'Início no ministério': '2020-03-01', 'Senha inicial': 'senha-teste-123',
+    'Dia do aniversário': '29', 'Mês do aniversário': '02', 'Início no ministério': '1999-03-01', 'Senha inicial': '05481297',
   }
   for (const [label, value] of Object.entries(fields)) {
-    fireEvent.change(screen.getByLabelText(label, { exact: label !== 'Senha inicial' }), { target: { value } })
+    fireEvent.change(screen.getByLabelText(label), { target: { value } })
   }
-  fireEvent.click(screen.getByRole('button', { name: 'Criar usuário' }))
+  const submit = screen.getByRole<HTMLButtonElement>('button', { name: 'Criar usuário' })
+  fireEvent.change(screen.getByLabelText('Senha inicial'), { target: { value: 'Ab123456' } })
+  fireEvent.submit(submit.form!)
+  expect(screen.getByRole('alert').textContent).toContain('exatamente 8 dígitos')
+  expect(mocks.invoke).not.toHaveBeenCalled()
+  fireEvent.change(screen.getByLabelText('Senha inicial'), { target: { value: fields['Senha inicial'] } })
+  fireEvent.click(submit)
   await screen.findByText(/Usuário cadastrado/)
   expect(mocks.invoke).toHaveBeenCalledWith('create-team-user', {
     body: {
-      display_name: fields.Nome, email: fields['E-mail'], phone: '11987654321', birth_date: fields['Data de nascimento'],
+      display_name: fields.Nome, email: fields['E-mail'], phone: '11987654321', birth_date: '2000-02-29',
       service_start_date: fields['Início no ministério'], password: fields['Senha inicial'],
     },
   })
+})
+
+it('requires two matching eight-digit passwords to reset the selected account', async () => {
+  mocks.rpc.mockResolvedValue({ data: [
+    { id: 'one', display_name: 'Cecília', email: 'cecilia@example.test', active: true },
+    { id: 'two', display_name: 'Ana', email: 'ana@example.test', active: true },
+  ], error: null })
+  mocks.invoke.mockResolvedValue({ data: { success: true }, error: null })
+  render(<UsersPage />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Redefinir senha de Cecília' }))
+  expect(screen.getByRole('heading', { name: 'Redefinir senha de Cecília' })).toBeTruthy()
+  const password = screen.getByLabelText('Nova senha')
+  const confirmation = screen.getByLabelText('Confirme a nova senha')
+  const submit = screen.getByRole<HTMLButtonElement>('button', { name: 'Salvar nova senha' })
+
+  for (const invalid of ['1234567', '123456789', '1234 678', 'a2345678', 'A2345678', '1234-678']) {
+    fireEvent.change(password, { target: { value: invalid } })
+    fireEvent.change(confirmation, { target: { value: invalid } })
+    fireEvent.submit(submit.form!)
+    expect(screen.getByRole('alert').textContent).toContain('exatamente 8 dígitos')
+  }
+  fireEvent.change(password, { target: { value: '05481297' } })
+  fireEvent.change(confirmation, { target: { value: '05481298' } })
+  fireEvent.click(submit)
+  expect(screen.getByRole('alert').textContent).toContain('diferentes')
+  expect(mocks.invoke).not.toHaveBeenCalled()
+
+  fireEvent.change(confirmation, { target: { value: '05481297' } })
+  fireEvent.click(submit)
+  await screen.findByText('Senha de Cecília redefinida.')
+  expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith('reset-team-password', {
+    body: { user_id: 'one', password: '05481297' },
+  })
+  expect(screen.queryByLabelText('Nova senha')).toBeNull()
 })
 
 it('shows active birthdays in day order and allows completing older profiles', async () => {
@@ -41,11 +81,21 @@ it('shows active birthdays in day order and allows completing older profiles', a
   fireEvent.change(await screen.findByLabelText('Mês'), { target: { value: '02' } })
   expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual(['02/02Lia', '29/02Bruna'])
   fireEvent.click(screen.getByRole('tab', { name: 'Equipe' }))
+  expect(screen.getByText('29/02')).toBeTruthy()
+  expect(screen.queryByText('29/02/1992')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Editar Bruna' }))
+  expect((screen.getByLabelText('Dia do aniversário') as HTMLSelectElement).value).toBe('29')
+  expect((screen.getByLabelText('Mês do aniversário') as HTMLSelectElement).value).toBe('02')
+  fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
   fireEvent.click(screen.getByRole('button', { name: 'Editar Ana' }))
-  fireEvent.change(screen.getByLabelText('Data de nascimento'), { target: { value: '1990-02-12' } })
+  fireEvent.change(screen.getByLabelText('Dia do aniversário'), { target: { value: '30' } })
+  fireEvent.change(screen.getByLabelText('Mês do aniversário'), { target: { value: '02' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Salvar cadastro' }))
+  expect(screen.getByRole('alert').textContent).toBe('Informe um dia e um mês válidos para o aniversário.')
+  fireEvent.change(screen.getByLabelText('Dia do aniversário'), { target: { value: '12' } })
   fireEvent.click(screen.getByRole('button', { name: 'Salvar cadastro' }))
   await screen.findByText('Cadastro atualizado.')
   expect(mocks.rpc).toHaveBeenCalledWith('admin_update_team_member_details', {
-    p_id: 'four', p_display_name: 'Ana', p_phone: null, p_birth_date: '1990-02-12', p_service_start_date: null,
+    p_id: 'four', p_display_name: 'Ana', p_phone: null, p_birth_date: '2000-02-12', p_service_start_date: null,
   })
 })

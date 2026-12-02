@@ -35,9 +35,10 @@ describe('extra schedules', () => {
   it('saves the requested fields and notifies the team after saving', async () => {
     await submit()
     await screen.findByText('Escala extra salva e notificação enviada para 3 dispositivo(s).')
-    expect(mocks.save).toHaveBeenCalledWith('save_extra_schedule', { p_title: 'Encontro especial', p_event_date: '2026-12-12', p_event_time: '17:00', p_members_needed: 8, p_member_ids: ['member-1'], p_special_observation: null, p_schedule_id: null })
+    expect(mocks.save).toHaveBeenCalledWith('save_extra_schedule', { p_title: 'Encontro especial', p_event_date: '2026-12-12', p_event_time: '17:00', p_members_needed: 8, p_member_ids: ['member-1'], p_special_observation: 'Vestimento: saia preta ou calça preta, blusa do ministério!', p_schedule_id: null })
     expect(mocks.invoke).toHaveBeenCalledWith('notify-extra-schedule', { body: { scheduleId: 'extra-1' } })
     expect(screen.getByText('8 membros necessários')).toBeTruthy()
+    expect(within(screen.getByRole('article')).getByText('Vestimento: saia preta ou calça preta, blusa do ministério!')).toBeTruthy()
   })
 
   it('keeps the saved schedule when push fails and allows retrying without another insert', async () => {
@@ -56,6 +57,15 @@ describe('extra schedules', () => {
     await submit()
     await screen.findByRole('alert')
     expect(mocks.invoke).not.toHaveBeenCalled()
+  })
+
+  it('impede selecionar um voluntário indisponível na data da escala extra', async () => {
+    render(<ExtraSchedulesPanel unavailableByDate={new Map([['2099-12-12', new Set(['member-1'])]])} />)
+    await screen.findByText('Nenhuma escala extra cadastrada.')
+    fireEvent.change(screen.getByLabelText('Data'), { target: { value: '2099-12-12' } })
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /Pessoa selecionada.*Indisponível/ }).disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('Data'), { target: { value: '2099-12-13' } })
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Pessoa selecionada' }).disabled).toBe(false)
   })
 
   it('allows members to consult schedules without creation or notification controls', async () => {
@@ -101,6 +111,38 @@ describe('extra schedules', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Salvar e notificar equipe' }))
     await screen.findByRole('button', { name: 'Cadastrar e notificar equipe' })
     expect(mocks.save).toHaveBeenLastCalledWith('save_extra_schedule', expect.objectContaining({ p_schedule_id: 'extra-1', p_event_time: '18:30', p_member_ids: ['member-1'] }))
+  })
+
+  it('lets admins remove an unavailable member and save the existing schedule', async () => {
+    const schedule = {
+      id: 'extra-1', title: 'Encontro especial', event_date: '2026-12-12', members_needed: 2,
+      event_time: '17:00:00', member_ids: ['member-1', 'inactive-1'], special_observation: null,
+    }
+    mocks.from.mockImplementationOnce(() => ({
+      select: () => ({ order: async () => ({ data: [schedule], error: null }) }),
+    }))
+    mocks.save.mockResolvedValueOnce({
+      data: { ...schedule, event_time: '18:30:00', member_ids: ['member-1'] }, error: null,
+    })
+
+    render(<ExtraSchedulesPanel />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar escala' }))
+    expect(screen.getByText('A equipe tem 1 membro indisponível.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar e notificar equipe' }))
+    expect(screen.getByRole('alert').textContent).toContain('Remova os membros indisponíveis')
+    expect(mocks.save).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remover membros indisponíveis' }))
+    expect((screen.getByLabelText('Pessoa selecionada') as HTMLInputElement).checked).toBe(true)
+    fireEvent.change(screen.getByLabelText('Horário'), { target: { value: '18:30' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar e notificar equipe' }))
+
+    await screen.findByText('Horário: 18:30')
+    expect(screen.getAllByRole('heading', { name: 'Encontro especial' })).toHaveLength(1)
+    expect(mocks.save).toHaveBeenCalledWith('save_extra_schedule', expect.objectContaining({
+      p_schedule_id: 'extra-1', p_event_time: '18:30', p_member_ids: ['member-1'],
+    }))
+    expect(mocks.invoke).toHaveBeenCalledWith('notify-extra-schedule', { body: { scheduleId: 'extra-1' } })
   })
 
   it('requires selected members before saving or sending an assignment notice', async () => {

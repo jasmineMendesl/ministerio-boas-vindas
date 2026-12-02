@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { CalendarDays, Check, ChevronDown, Info, MessageSquareText, Pencil, Plus, Send, Shuffle, Trash2, UsersRound, X } from 'lucide-react'
 import { useAuth } from '../../app/AuthProvider'
 import { supabase } from '../../lib/supabase'
+import { churchDate } from '../../lib/church-date'
 import { PageHeader } from '../../components/PageHeader'
 import { PageTabs } from '../../components/PageTabs'
 import { ScheduleHistoryTable } from './ScheduleHistoryTable'
@@ -10,6 +11,9 @@ import { ExtraSchedulesPanel } from './ExtraSchedulesPanel'
 import { DeleteScheduleDialog } from './DeleteScheduleDialog'
 import { CreateScheduleDialog, type NewScheduleAssignment } from './CreateScheduleDialog'
 import { scheduledOnThursdayThisWeek, servedSameServiceLastWeek, volunteerIdsInOtherServices } from './assignment-warnings'
+import { additionalScheduleObservation, scheduleDressCode } from './schedule-observation'
+import { VolunteerUnavailabilityPanel, type VolunteerUnavailability } from './VolunteerUnavailabilityPanel'
+import { ScheduleReadingConfirmation } from './ScheduleReadingConfirmation'
 const primaryRoles = [
   ['portaria', 'Portaria'],
   ['seat_direction', 'Direcionamento de assentos'],
@@ -30,14 +34,13 @@ const legacyRoles = [
   ['closing_prayer', 'Oração Final'],
 ] as const
 const primaryRoleKeys = new Set<string>(primaryRoles.map(([key]) => key))
-const complementaryRoleKeys = new Set<string>(complementaryRoles.map(([key]) => key))
 const suggestedTeamSize = 6
 const volunteerCouples = [
-  ['Jasmine', 'Pedro Caio'],
-  ['Bia', 'Gerson'],
-  ['Jamison', 'Letícia'],
-  ['Gaby', 'Darlan'],
-  ['Mikaelly', 'Jhonatan'],
+  [['Jasmine'], ['Pedro Caio']],
+  [['Nagelica', 'Bia'], ['Gerson']],
+  [['Jamison'], ['Letícia']],
+  [['Gaby'], ['Darlan']],
+  [['Mikaely', 'Mikaelly'], ['Johnnatan', 'Jhonatan']],
 ] as const
 type Volunteer = { id: string; display_name: string }
 type Assignment = { id: string; schedule_id: string; volunteer_profile_id: string; ministry_role: string; volunteer?: Volunteer }
@@ -47,7 +50,7 @@ type Schedule = { id: string; service_date: string; service_label: ServiceLabel;
 type VolunteerUnit = { members: Volunteer[] }
 type SuggestedTeam = { schedule: Schedule; volunteers: Volunteer[] }
 function normalizeName(value: string) {
-  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR').trim()
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR').trim().replace(/\s+/g, ' ')
 }
 function mondayOfWeek(dateValue: string) {
   const date = new Date(`${dateValue}T12:00:00`)
@@ -62,17 +65,27 @@ function describeWeek(weekStart: string) {
   return `${monday.toLocaleDateString('pt-BR', dateFormat)} a ${sunday.toLocaleDateString('pt-BR', { ...dateFormat, year: 'numeric' })}`
 }
 
-function createWeeklySuggestion(targetSchedules: Schedule[], allSchedules: Schedule[], activeVolunteers: Volunteer[]): { error: string } | { teams: SuggestedTeam[] } {
+function createWeeklySuggestion(targetSchedules: Schedule[], allSchedules: Schedule[], activeVolunteers: Volunteer[], unavailableByDate: ReadonlyMap<string, ReadonlySet<string>>): { error: string } | { teams: SuggestedTeam[] } {
   const units: VolunteerUnit[] = []
   const pairedIds = new Set<string>()
   const missingCouples: string[] = []
-  const startsWithName = (person: Volunteer, name: string) => normalizeName(person.display_name).startsWith(normalizeName(name))
+  function findMember(names: readonly string[]) {
+    for (const name of names) {
+      const normalized = normalizeName(name)
+      const matches = activeVolunteers.filter(person => {
+        const displayName = normalizeName(person.display_name)
+        return displayName === normalized || displayName.startsWith(`${normalized} `)
+      })
+      if (matches.length) return matches
+    }
+    return []
+  }
 
-  for (const [firstName, secondName] of volunteerCouples) {
-    const first = activeVolunteers.filter(person => startsWithName(person, firstName))
-    const second = activeVolunteers.filter(person => startsWithName(person, secondName))
+  for (const [firstNames, secondNames] of volunteerCouples) {
+    const first = findMember(firstNames)
+    const second = findMember(secondNames)
     if (first.length !== 1 || second.length !== 1) {
-      missingCouples.push(`${firstName} e ${secondName}`)
+      missingCouples.push(`${firstNames[0]} e ${secondNames[0]}`)
       continue
     }
     pairedIds.add(first[0].id)
@@ -105,11 +118,13 @@ function createWeeklySuggestion(targetSchedules: Schedule[], allSchedules: Sched
   const teams: SuggestedTeam[] = []
   const servedThisWeek = new Map(activeVolunteers.map(person => [person.id, 0]))
   for (const schedule of [...targetSchedules].sort((a, b) => a.service_date.localeCompare(b.service_date) || a.service_label.localeCompare(b.service_label))) {
+    const unavailable = unavailableByDate.get(schedule.service_date)
     type SuggestionOption = { absencePriority: number; workloadCost: number; units: number[] }
     let options: SuggestionOption[] = [{ absencePriority: 0, workloadCost: 0, units: [] }]
     const states: SuggestionOption[][] = Array.from({ length: suggestedTeamSize + 1 }, () => [])
     states[0] = options
     units.forEach((unit, unitIndex) => {
+      if (unit.members.some(person => unavailable?.has(person.id))) return
       const size = unit.members.length
       const absenceCost = unit.members.reduce((sum, person) => sum + (servedThisWeek.get(person.id) ?? 0) - (absences.get(person.id) ?? 0), 0)
       const workloadCost = unit.members.reduce((sum, person) => sum + 2 * (workload.get(person.id) ?? 0) + 1, 0)
@@ -124,7 +139,7 @@ function createWeeklySuggestion(targetSchedules: Schedule[], allSchedules: Sched
     })
     options = states[suggestedTeamSize]
     if (!options.length) {
-      return { error: `Não foi possível formar uma equipe de ${suggestedTeamSize} pessoas sem separar os casais.` }
+      return { error: `Não foi possível formar uma equipe de ${suggestedTeamSize} pessoas disponíveis para ${formatDate(schedule.service_date)}, mantendo os casais juntos.` }
     }
     const bestOption = options[0]
     const equallyBalanced = options.filter(option => option.absencePriority === bestOption.absencePriority && option.workloadCost === bestOption.workloadCost)
@@ -148,6 +163,8 @@ export function SchedulePage() {
   const isAdmin = role === 'admin'
   const [schedules, setSchedules] = useState<Schedule[]>([])
   const [volunteers, setVolunteers] = useState<Volunteer[]>([])
+  const [unavailability, setUnavailability] = useState<VolunteerUnavailability[]>([])
+  const [unavailabilityError, setUnavailabilityError] = useState(false)
   const [newDate, setNewDate] = useState('')
   const [newService, setNewService] = useState<ServiceLabel>('Domingo às 10h')
   const [newObservation, setNewObservation] = useState('')
@@ -168,15 +185,18 @@ export function SchedulePage() {
   const [suggestionWeek, setSuggestionWeek] = useState('')
   const [weeklySuggestion, setWeeklySuggestion] = useState<{ week: string; teams: SuggestedTeam[] } | null>(null)
   const load = useCallback(async () => {
-    if (!supabase) { setError('Supabase não está configurado.'); setLoading(false); return }
+    if (!supabase) { setError('Supabase não está configurado.'); setUnavailabilityError(true); setLoading(false); return }
     setLoading(true); setError('')
-    const [scheduleResult, assignmentResult, profileResult, attendanceResult, visitorReportResult] = await Promise.all([
+    const [scheduleResult, assignmentResult, profileResult, attendanceResult, visitorReportResult, unavailabilityResult] = await Promise.all([
       supabase.from('ministry_schedules').select('id,service_date,service_label,published_at,special_observation').order('service_date', { ascending: true }),
       supabase.from('ministry_schedule_assignments').select('id,schedule_id,volunteer_profile_id,ministry_role'),
       supabase.from('profiles').select('id,display_name').eq('active', true).order('display_name'),
       isAdmin ? supabase.from('ministry_schedule_attendance').select('schedule_id,volunteer_profile_id,was_absent') : Promise.resolve({ data: [], error: null }),
       supabase.from('visitor_service_gift_reports').select('service_date,service_label,gifts_delivered'),
+      isAdmin ? supabase.from('ministry_schedule_unavailability').select('unavailable_on,volunteer_profile_id').gte('unavailable_on', churchDate()) : null,
     ])
+    setUnavailability(unavailabilityResult?.data ?? [])
+    setUnavailabilityError(Boolean(unavailabilityResult?.error))
     if (scheduleResult.error || assignmentResult.error || profileResult.error || attendanceResult.error || visitorReportResult.error) {
       setError('Não foi possível carregar as escalas. Confira se as migrations de escala e presença estão aplicadas no Supabase.')
       setSchedules([]); setVolunteers([])
@@ -200,6 +220,10 @@ export function SchedulePage() {
     if (!requestedScheduleId || loading || !schedules.some(schedule => schedule.id === requestedScheduleId)) return
     setExpandedScheduleIds(current => current.includes(requestedScheduleId) ? current : [...current, requestedScheduleId])
   }, [loading, requestedScheduleId, schedules])
+  useEffect(() => {
+    if (!requestedScheduleId || loading || scheduleTab !== 'open') return
+    document.getElementById(`schedule-${requestedScheduleId}`)?.scrollIntoView?.({ block: 'start' })
+  }, [loading, requestedScheduleId, scheduleTab])
   function toggleScheduleExpanded(scheduleId: string) {
     setExpandedScheduleIds(current => current.includes(scheduleId) ? current.filter(id => id !== scheduleId) : [...current, scheduleId])
   }
@@ -240,18 +264,19 @@ export function SchedulePage() {
       const { data, error: saveError } = await supabase.rpc('create_ministry_schedule_with_assignments', {
         p_service_date: newDate,
         p_service_label: newService,
-        p_special_observation: newObservation.trim() || null,
+        p_special_observation: newObservation.trim() || scheduleDressCode,
         p_assignments: assignments,
       })
       if (saveError || !data) {
-        setCreateError(saveError?.code === '23505' ? 'Já existe uma escala para essa data e culto, ou uma atribuição duplicada.' : 'Não foi possível salvar a escala. Confira a conexão e tente novamente.')
+        setCreateError(saveError?.code === 'P0409' ? 'Há voluntário indisponível nesta data. Revise a seleção antes de salvar.' : saveError?.code === '23505' ? 'Já existe uma escala para essa data e culto, ou uma atribuição duplicada.' : 'Não foi possível salvar a escala. Confira a conexão e tente novamente.')
+        if (saveError?.code === 'P0409') await load()
         return
       }
       const historical = newDate < todayKey
       setShowCreateDialog(false)
       setNewDate(''); setNewObservation(''); setShowObservationField(false)
-      setNotice('Escala criada com os voluntários selecionados. Publique para avisar a equipe.')
-      setSearchParams(historical ? { tab: 'history' } : {})
+      setNotice(historical ? 'Escala retroativa registrada no Histórico.' : 'Escala criada com os voluntários selecionados. Publique para avisar a equipe.')
+      setSearchParams(historical ? { tab: 'history', schedule: data as string } : {})
       setExpandedScheduleIds(current => [...current, data as string])
       await load()
     } catch {
@@ -260,28 +285,35 @@ export function SchedulePage() {
   }
   async function addAssignment(schedule: Schedule, ministryRole: string, personId: string) {
     setError(''); setNotice('')
-    if (!supabase || !session?.user.id || !isAdmin || !editingScheduleIds.includes(schedule.id) || !personId) return
+    if (!supabase || !session?.user.id || !isAdmin || !editingScheduleIds.includes(schedule.id) || !personId || unavailableByDate.get(schedule.service_date)?.has(personId)) return
     setSaving(true)
     const { error: saveError } = await supabase.from('ministry_schedule_assignments').insert({ schedule_id: schedule.id, volunteer_profile_id: personId, ministry_role: ministryRole, created_by: session.user.id })
     setSaving(false)
-    if (saveError) { setError(saveError.code === '23505' ? 'Essa pessoa já está nessa função nesta escala.' : 'Não foi possível adicionar a atribuição.'); return }
+    if (saveError) {
+      if (saveError.code === 'P0409') {
+        await load()
+        setError('Essa pessoa está indisponível na data da escala.')
+      } else setError(saveError.code === '23505' ? 'Essa pessoa já está nessa função nesta escala.' : 'Não foi possível adicionar a atribuição.')
+      return
+    }
     setNotice('Voluntário adicionado à escala.'); await load()
   }
   async function removeAssignment(item: Assignment) {
-    if (!supabase || !isAdmin || !editingScheduleIds.includes(item.schedule_id)) return
-    if (primaryRoleKeys.has(item.ministry_role) && item.schedule_id) {
-      const schedule = schedules.find(candidate => candidate.id === item.schedule_id)
-      const hasComplementaryAssignments = schedule?.assignments.some(assignment =>
-        assignment.volunteer_profile_id === item.volunteer_profile_id && complementaryRoleKeys.has(assignment.ministry_role),
-      )
-      if (hasComplementaryAssignments) {
-        setError('Remova primeiro as responsabilidades complementares desse voluntário para trocar a função principal.')
+    if (!supabase || !isAdmin || saving || !editingScheduleIds.includes(item.schedule_id)) return
+    setSaving(true); setError(''); setNotice('')
+    try {
+      const { data, error: removeError } = await supabase.rpc('remove_ministry_schedule_assignment', { p_assignment_id: item.id })
+      if (removeError || data !== item.id) {
+        setError('Não foi possível remover essa atribuição. Atualize a escala e tente novamente.')
         return
       }
+      await load()
+      setNotice('Atribuição removida da escala.')
+    } catch {
+      setError('Não foi possível remover essa atribuição. Confira a conexão e tente novamente.')
+    } finally {
+      setSaving(false)
     }
-    const { error: removeError } = await supabase.from('ministry_schedule_assignments').delete().eq('id', item.id)
-    if (removeError) { setError('Não foi possível remover essa atribuição.'); return }
-    await load()
   }
   async function deleteSchedule(schedule: Schedule) {
     if (!supabase || !isAdmin || deleting) return
@@ -319,8 +351,13 @@ export function SchedulePage() {
     else if (!data.sent) setNotice('Escala publicada. Nenhum voluntário atribuído ativou notificações neste dispositivo.')
     else setNotice(`Escala publicada e aviso enviado para ${data.sent} dispositivo(s).`)
   }
-  const today = new Date()
-  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  const todayKey = churchDate()
+  const unavailableByDate = new Map<string, Set<string>>()
+  for (const entry of unavailability) {
+    const volunteerIds = unavailableByDate.get(entry.unavailable_on) ?? new Set<string>()
+    volunteerIds.add(entry.volunteer_profile_id)
+    unavailableByDate.set(entry.unavailable_on, volunteerIds)
+  }
   const openSchedules = schedules.filter(schedule => schedule.service_date >= todayKey)
   const historicalSchedules = schedules.filter(schedule => schedule.service_date < todayKey)
   const displayedSchedules = (scheduleTab === 'open' ? openSchedules : historicalSchedules).slice().sort((a, b) => scheduleTab === 'open'
@@ -329,10 +366,9 @@ export function SchedulePage() {
   const availableSuggestionWeeks = [...new Set(openSchedules.map(schedule => mondayOfWeek(schedule.service_date)))].sort()
   useEffect(() => {
     if (suggestionWeek || availableSuggestionWeeks.length === 0) return
-    const today = new Date()
-    const currentWeek = mondayOfWeek(`${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`)
+    const currentWeek = mondayOfWeek(todayKey)
     setSuggestionWeek(availableSuggestionWeeks.includes(currentWeek) ? currentWeek : availableSuggestionWeeks[0] ?? '')
-  }, [availableSuggestionWeeks, suggestionWeek])
+  }, [availableSuggestionWeeks, suggestionWeek, todayKey])
   const selectedSuggestionSchedules = openSchedules.filter(schedule => suggestionWeek && mondayOfWeek(schedule.service_date) === suggestionWeek)
   function suggestWeek() {
     setError('')
@@ -341,7 +377,7 @@ export function SchedulePage() {
       setError('Crie as escalas da semana antes de gerar uma sugestão.')
       return
     }
-    const result = createWeeklySuggestion(selectedSuggestionSchedules, schedules, volunteers)
+    const result = createWeeklySuggestion(selectedSuggestionSchedules, schedules, volunteers, unavailableByDate)
     if (!('teams' in result)) {
       setError(result.error)
       return
@@ -351,35 +387,33 @@ export function SchedulePage() {
   return <div className="animate-in space-y-5">
     <PageHeader icon={CalendarDays} eyebrow="GESTÃO DO MINISTÉRIO DE BOAS-VINDAS" title="Escala de Voluntários" description="Organização das funções e equipes de cada culto."/>
     <PageTabs ariaLabel="Visualização das escalas" activeId={scheduleTab} onChange={value => setSearchParams(value === 'open' ? {} : { tab: value })} tabs={[{ id: 'open', label: 'Escala Atual', badge: `Semana ativa · ${openSchedules.length}` }, { id: 'extra', label: 'Escala extra', controls: 'extra-schedules-panel' }, { id: 'history', label: 'Histórico', badge: `${historicalSchedules.length} cultos` }]}/>
-    {scheduleTab === 'extra' ? <ExtraSchedulesPanel /> : <>
+    {isAdmin && <VolunteerUnavailabilityPanel volunteers={volunteers} entries={unavailability} today={todayKey} loading={loading} loadError={unavailabilityError}
+      onSaved={entry => {
+        setUnavailability(current => [...current.filter(item => item.unavailable_on !== entry.unavailable_on || item.volunteer_profile_id !== entry.volunteer_profile_id), entry])
+        setWeeklySuggestion(null)
+      }}
+      onRemoved={entry => {
+        setUnavailability(current => current.filter(item => item.unavailable_on !== entry.unavailable_on || item.volunteer_profile_id !== entry.volunteer_profile_id))
+        setWeeklySuggestion(null)
+      }}
+    />}
+    {scheduleTab === 'extra' ? <ExtraSchedulesPanel unavailableByDate={unavailableByDate} /> : <>
     {role === 'team' && <p className="rounded-xl border border-[#E5DDCF] bg-white px-4 py-3 text-sm text-[#68645C]">Você pode consultar as escalas. A criação e as alterações são feitas pelo administrador.</p>}
     {error && <p role="alert" className="status-negative rounded-lg border px-3 py-2 text-sm">{error}</p>}
     {notice && <p role="status" className="status-positive rounded-lg border px-3 py-2 text-sm">{notice}</p>}
     {isAdmin && <form id="schedule-create" onSubmit={createSchedule} className="space-y-3 rounded-2xl border border-[#E5DDCF] bg-white p-4 shadow-[0_3px_14px_rgba(0,0,0,.025)] sm:p-5">
       <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-        <label className="text-xs font-semibold uppercase tracking-wide text-[#81796D]">Dia do culto<input aria-label="Dia do culto" className="form-input mt-1.5 h-11 w-full" type="date" required value={newDate} onChange={event => setNewDate(event.target.value)}/></label>
+        <label className="text-xs font-semibold uppercase tracking-wide text-[#81796D]">Dia do culto<input aria-label="Dia do culto" aria-describedby="schedule-date-help" className="form-input mt-1.5 h-11 w-full" type="date" required value={newDate} onChange={event => setNewDate(event.target.value)}/></label>
         <label className="text-xs font-semibold uppercase tracking-wide text-[#81796D]">Culto e hor?rio<select aria-label="Culto" className="form-input mt-1.5 h-11 w-full" value={newService} onChange={event => setNewService(event.target.value as ServiceLabel)}><option value="Quinta às 19h15">Quinta • Noite</option><option value="Domingo às 10h">Domingo • Manhã</option><option value="Domingo às 18h">Domingo • Noite</option></select></label>
         <button type="submit" disabled={saving} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[#8A6729] px-4 text-sm font-semibold text-white disabled:opacity-60"><Plus size={16}/>{saving ? 'Salvando…' : 'Criar escala'}</button>
       </div>
+      <p id="schedule-date-help" className="text-xs text-[#68645C]">Escolha uma data passada para registrar um culto no Histórico.</p>
+      <p className="text-sm text-[#68645C]">{scheduleDressCode}</p>
       <div>
         <button type="button" aria-expanded={showObservationField} onClick={() => setShowObservationField(current => !current)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#E5DDCF] px-3 text-sm font-medium text-[#6B4F1D] hover:bg-[#FBF9F4]"><MessageSquareText size={15}/>{showObservationField ? 'Ocultar observação' : newObservation.trim() ? 'Editar observação' : 'Adicionar observação'}</button>
         {showObservationField && <label className="mt-2 block text-sm font-medium">Observação específica desta escala<textarea className="form-input form-textarea mt-1.5 min-h-24 text-sm" maxLength={1200} value={newObservation} onChange={event => setNewObservation(event.target.value)} placeholder="Escreva a recomendação que a equipe deve ler ao abrir esta escala."/><span className="mt-1 block text-xs font-normal text-[#68645C]">Ao publicar, os voluntários receberão um aviso para abrir e ler esta observação.</span></label>}
       </div>
     </form>}
-    <details className="group rounded-xl border border-[#E5DDCF] bg-white/80 shadow-[0_2px_8px_rgba(0,0,0,.025)]">
-      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-[#5E4824] [&::-webkit-details-marker]:hidden">
-        <span className="flex items-center gap-2"><Info size={16} className="shrink-0 text-[#8A6729]"/>Orientações para a escala</span>
-        <ChevronDown size={16} className="shrink-0 text-[#8A6729] transition-transform group-open:rotate-180"/>
-      </summary>
-      <ul className="grid gap-x-8 gap-y-3 border-t border-[#EEE8DC] px-4 py-4 text-sm leading-5 text-[#56524A] sm:grid-cols-2">
-        <li><strong className="text-[#34322E]">Mídia:</strong> priorizar Bruna, Jasmine ou Naiara. Escalar apenas uma pessoa por culto, dispensada da entrega de brindes enquanto estiver fotografando ou filmando.</li>
-        <li><strong className="text-[#34322E]">Acolhimento:</strong> selecionar preferencialmente 2 homens e 2 mulheres para receber pessoas que aceitarem ou se reconciliarem com Jesus.</li>
-        <li><strong className="text-[#34322E]">Brindes:</strong> a distribuição é organizada pela liderança durante o culto.</li>
-        <li><strong className="text-[#34322E]">Oração inicial:</strong> designar um voluntário.</li>
-        <li><strong className="text-[#34322E]">Liderança:</strong> conferir placas e cavaletes, coordenar a equipe e realizar o fechamento no aplicativo.</li>
-        <li><strong className="text-[#34322E]">Fechamento:</strong> registrar somente o total de visitantes (brindes entregues) e o total de decisões do culto.</li>
-      </ul>
-    </details>
     {isAdmin && <section id="schedule-suggestion" aria-label="Sugestão semanal de escala" className="overflow-hidden rounded-2xl border border-[#E5DDCF] bg-white shadow-[0_3px_12px_rgba(0,0,0,.035)]">
       <header className="flex flex-col gap-3 border-b border-[#EEE8DC] bg-[#FBF9F4] px-4 py-4 sm:flex-row sm:items-end sm:justify-between sm:px-5">
         <div><span className="inline-flex items-center gap-2 rounded-full bg-[#F0E6D2] px-3 py-1 text-xs font-semibold text-[#6B4F1D]"><Shuffle size={13}/>Sugestão equilibrada</span><h2 className="mt-2 font-semibold">Escala semanal</h2><p className="mt-1 text-xs text-[#68645C]">Prioriza quem teve mais faltas; depois equilibra o histórico de serviço. Os casais são mantidos juntos.</p></div>
@@ -388,7 +422,7 @@ export function SchedulePage() {
       {weeklySuggestion && <div className="space-y-3 p-4 sm:p-5"><p className="inline-flex rounded-full border border-[#D9CCB2] bg-[#F7F2E8] px-3 py-1.5 text-xs font-semibold text-[#6B4F1D]">Sugestão de {describeWeek(weeklySuggestion.week)} · não publicada</p><div className="grid gap-3 lg:grid-cols-3">{weeklySuggestion.teams.map(({ schedule, volunteers: suggestedVolunteers }) => <article key={schedule.id} className="rounded-xl border border-[#E5DDCF] bg-[#FFFEFC] p-4"><p className="text-xs font-semibold uppercase tracking-wide text-[#8A6729]">{schedule.service_label}</p><p className="mt-1 text-sm font-medium capitalize">{formatDate(schedule.service_date)}</p><div className="mt-3 flex flex-wrap gap-2">{suggestedVolunteers.map(person => <span key={person.id} className="inline-flex rounded-full border border-[#D9CCB2] bg-white px-2.5 py-1 text-xs font-medium text-[#34322E]">{person.display_name}</span>)}</div><p className="mt-3 text-xs text-[#68645C]">6 pessoas sugeridas, incluindo liderança. Casais permanecem juntos.</p></article>)}</div></div>}
       {!weeklySuggestion && !availableSuggestionWeeks.length && <p className="px-4 py-5 text-sm text-[#68645C]">Crie as escalas da semana para habilitar a sugestão.</p>}
     </section>}
-    {scheduleTab === 'history' && !loading && <ScheduleHistoryTable canViewAttendance={isAdmin} schedules={historicalSchedules} expandedScheduleIds={expandedScheduleIds} onToggleSchedule={toggleScheduleExpanded} onDeleteSchedule={isAdmin ? id => {
+    {scheduleTab === 'history' && !loading && <ScheduleHistoryTable key={requestedScheduleId} initialScheduleId={requestedScheduleId} canViewAttendance={isAdmin} viewerId={session?.user.id} schedules={historicalSchedules} expandedScheduleIds={expandedScheduleIds} onToggleSchedule={toggleScheduleExpanded} onDeleteSchedule={isAdmin ? id => {
       const schedule = schedules.find(item => item.id === id)
       if (schedule) { setDeleteError(''); setScheduleToDelete(schedule) }
     } : undefined}/>}
@@ -397,11 +431,14 @@ export function SchedulePage() {
     {scheduleTab === 'open' && <div className="space-y-3">{displayedSchedules.map(schedule => {
       const isExpanded = expandedScheduleIds.includes(schedule.id)
       const isEditing = editingScheduleIds.includes(schedule.id)
+      const additionalObservation = additionalScheduleObservation(schedule.special_observation)
       const volunteersInOtherServices = isEditing ? volunteerIdsInOtherServices(schedules, schedule.service_date, schedule.id) : null
       const volunteerCount = new Set(schedule.assignments.map(item => item.volunteer_profile_id)).size
       const assignedVolunteers = [...new Map(schedule.assignments.map(item => [item.volunteer_profile_id, item.volunteer?.display_name ?? 'Voluntário'])).entries()]
+      const unavailable = isAdmin ? unavailableByDate.get(schedule.service_date) : undefined
+      const unavailableAssigned = assignedVolunteers.filter(([id]) => unavailable?.has(id))
       const repeatVolunteers = isAdmin ? assignedVolunteers.filter(([id]) => servedSameServiceLastWeek(schedules, schedule, id)) : []
-      return <section key={schedule.id} className="overflow-hidden rounded-2xl border border-[#E5DDCF] bg-white shadow-[0_3px_12px_rgba(0,0,0,.035)]">
+      return <section id={`schedule-${schedule.id}`} key={schedule.id} className="scroll-mt-24 overflow-hidden rounded-2xl border border-[#E5DDCF] bg-white shadow-[0_3px_12px_rgba(0,0,0,.035)]">
         <header className="flex flex-col gap-3 bg-[#FBF9F4] px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <button type="button" aria-expanded={isExpanded} onClick={() => toggleScheduleExpanded(schedule.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#F0E6D2] text-[#8A6729]"><CalendarDays size={18}/></span>
@@ -416,17 +453,25 @@ export function SchedulePage() {
             <ChevronDown size={18} className={`shrink-0 text-[#8A6729] transition-transform ${isExpanded ? 'rotate-180' : ''}`}/>
           </button>
           {isAdmin && <div className="flex shrink-0 items-center justify-end gap-2">
-            <button type="button" aria-label={isEditing ? 'Concluir edição' : 'Editar escala'} title={isEditing ? 'Concluir edição' : 'Editar escala'} aria-pressed={isEditing} onClick={() => toggleScheduleEditing(schedule.id)} className={`grid size-11 shrink-0 place-items-center rounded-lg border ${isEditing ? 'border-[#CFC0A3] bg-[#F0E6D2] text-[#6B4F1D]' : 'border-[#E5DDCF] bg-white text-[#34322E] hover:bg-[#F7F2E8]'}`}>
+            <button type="button" aria-label={isEditing ? 'Concluir edição' : 'Editar escala'} title={isEditing ? 'Concluir edição' : 'Editar escala'} aria-pressed={isEditing} disabled={saving} onClick={() => toggleScheduleEditing(schedule.id)} className={`grid size-11 shrink-0 place-items-center rounded-lg border disabled:opacity-60 ${isEditing ? 'border-[#CFC0A3] bg-[#F0E6D2] text-[#6B4F1D]' : 'border-[#E5DDCF] bg-white text-[#34322E] hover:bg-[#F7F2E8]'}`}>
               {isEditing ? <Check size={17}/> : <Pencil size={17}/>}
             </button>
             {!schedule.published_at && !!schedule.assignments.length && <button type="button" aria-label="Publicar escala" title="Publicar escala" disabled={saving} onClick={() => void publishSchedule(schedule)} className="grid size-11 shrink-0 place-items-center rounded-lg bg-[#8A6729] text-white disabled:opacity-60"><Send size={17}/></button>}
             <button type="button" aria-label={`Excluir escala de ${schedule.service_label} em ${formatDate(schedule.service_date)}`} onClick={() => { setDeleteError(''); setScheduleToDelete(schedule) }} className="grid size-10 shrink-0 place-items-center rounded-lg text-[#8B3C32] hover:bg-red-50"><Trash2 size={16}/></button>
           </div>}
         </header>
+        {unavailableAssigned.length > 0 && <p role="status" className="status-pending border-t px-4 py-2.5 text-sm sm:px-5">Revise a escala. Indisponíveis neste dia: {unavailableAssigned.map(([, name]) => name).join(', ')}.</p>}
         {isExpanded && <>
           {repeatVolunteers.length > 0 && <div aria-label="Avisos de repetição na escala" className="flex flex-wrap gap-2 border-t border-[#EEE8DC] px-4 py-3 sm:px-5">{repeatVolunteers.map(([id, name]) => <span key={id} role="status" className="status-pending inline-flex max-w-full items-start gap-2 rounded-xl border px-3 py-2 text-xs leading-5"><Info size={14} className="mt-0.5 shrink-0"/><span><strong>{name}:</strong> essa pessoa serviu nesse culto na semana passada</span></span>)}</div>}
-          {schedule.special_observation && <aside aria-label="Observação específica da escala" className="mx-4 my-5 rounded-xl border border-[#F0CDCA] bg-[#FFF3F2] px-4 py-5 sm:mx-5 sm:px-5"><p className="flex items-center gap-2.5 text-sm font-semibold text-[#963F38]"><MessageSquareText size={17} className="shrink-0"/>Observação desta escala</p><p className="mt-3 whitespace-pre-wrap break-words text-sm leading-7 text-[#713F3A]">{schedule.special_observation}</p></aside>}
-          {isEditing && <p className="border-t border-[#EEE8DC] bg-[#FFFDF9] px-4 py-2.5 text-xs leading-5 text-[#68645C] sm:px-5">Modo de edição ativo. As alterações são salvas ao distribuir as funções. Ao terminar, conclua a edição.{!schedule.published_at && ' Publique a escala para avisar os voluntários.'}</p>}
+          <aside aria-label="Observação da escala" className="mx-4 my-5 rounded-xl border border-[#F0CDCA] bg-[#FFF3F2] px-4 py-5 sm:mx-5 sm:px-5">
+            <p className="flex items-center gap-2.5 text-sm font-semibold text-[#963F38]"><MessageSquareText size={17} className="shrink-0"/>Observação desta escala</p>
+            <p className="mt-3 text-sm leading-7 text-[#713F3A]">{scheduleDressCode}</p>
+            {additionalObservation && <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-7 text-[#713F3A]">{additionalObservation}</p>}
+          </aside>
+          {schedule.published_at && session?.user.id && (isAdmin || assignedVolunteers.some(([id]) => id === session.user.id)) && <div className="px-4 pb-4 sm:px-5">
+            <ScheduleReadingConfirmation scheduleId={schedule.id} kind="service" volunteers={assignedVolunteers.map(([id, name]) => ({ id, name }))} viewerId={session.user.id} isAdmin={isAdmin}/>
+          </div>}
+          {isEditing && <p className="border-t border-[#EEE8DC] bg-[#FFFDF9] px-4 py-2.5 text-xs leading-5 text-[#68645C] sm:px-5">As alterações são salvas a cada inclusão ou remoção. Ao remover uma função principal, as responsabilidades complementares da pessoa também são removidas.{!schedule.published_at && ' Publique a escala para avisar os voluntários.'}</p>}
           <div className="divide-y divide-[#EEE8DC]">{[
             { title: 'Funções principais', roles: primaryRoles, assignable: true },
             { title: 'Responsabilidades complementares', roles: complementaryRoles, assignable: true },
@@ -446,7 +491,7 @@ export function SchedulePage() {
                   const eligibleForGroup = group.title === 'Responsabilidades complementares'
                     ? hasPrimaryRole
                     : !volunteersInOtherServices?.has(person.id)
-                  return eligibleForGroup && !assignedVolunteerIds.has(person.id)
+                  return eligibleForGroup && !assignedVolunteerIds.has(person.id) && !unavailable?.has(person.id)
                 })
                 return <div key={key} className="grid min-w-0 gap-2 px-4 py-3 sm:grid-cols-[minmax(190px,.8fr)_minmax(0,1.5fr)] sm:items-start sm:px-5">
                   <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -460,7 +505,7 @@ export function SchedulePage() {
                     </select>}
                   </div>
                   <div className="flex min-w-0 flex-wrap gap-2">
-                    {assigned.map(item => <span key={item.id} className="inline-flex max-w-full items-center gap-2 rounded-full bg-[#F7F2E8] px-3 py-1.5 text-sm"><UsersRound size={14} className="shrink-0 text-[#8A6729]"/><span className="break-words">{item.volunteer?.display_name ?? 'Voluntário'}</span>{isAdmin && isEditing && <button type="button" aria-label={`Remover ${item.volunteer?.display_name ?? 'voluntário'} da função ${label}`} onClick={() => void removeAssignment(item)} className="ml-1 shrink-0 rounded-full text-[#8B3C32] hover:text-red-800"><X size={14}/></button>}</span>)}
+                    {assigned.map(item => <span key={item.id} className="inline-flex max-w-full items-center gap-2 rounded-full bg-[#F7F2E8] px-3 py-1.5 text-sm"><UsersRound size={14} className="shrink-0 text-[#8A6729]"/><span className="break-words">{item.volunteer?.display_name ?? 'Voluntário'}</span>{isAdmin && isEditing && <button type="button" aria-label={`Remover ${item.volunteer?.display_name ?? 'voluntário'} da função ${label}`} disabled={saving} onClick={() => void removeAssignment(item)} className="ml-1 shrink-0 rounded-full text-[#8B3C32] hover:text-red-800 disabled:opacity-60"><X size={14}/></button>}</span>)}
                     {assigned.length === 0 && <span className="text-sm text-[#938B7E]">Ainda sem voluntário</span>}
                   </div>
                 </div>
@@ -488,7 +533,7 @@ export function SchedulePage() {
       </section>
     })}</div>}
     </>}
-    {isAdmin && showCreateDialog && <CreateScheduleDialog date={newDate} service={newService} volunteers={volunteers} schedules={schedules} saving={saving} error={createError} onCancel={() => { if (!saving) setShowCreateDialog(false) }} onSave={assignments => void saveCreatedSchedule(assignments)}/>}
+    {isAdmin && showCreateDialog && <CreateScheduleDialog date={newDate} service={newService} volunteers={volunteers} schedules={schedules} unavailable={unavailableByDate.get(newDate)} saving={saving} error={createError} onCancel={() => { if (!saving) setShowCreateDialog(false) }} onSave={assignments => void saveCreatedSchedule(assignments)}/>}
     {scheduleToDelete && <DeleteScheduleDialog description={`Excluir a escala ${scheduleToDelete.service_label} de ${formatDate(scheduleToDelete.service_date)} e todas as atribuições?`} deleting={deleting} error={deleteError} onCancel={() => setScheduleToDelete(null)} onConfirm={() => void deleteSchedule(scheduleToDelete)}/>}
   </div>
 }

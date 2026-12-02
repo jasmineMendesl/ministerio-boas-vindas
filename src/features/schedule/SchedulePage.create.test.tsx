@@ -11,12 +11,29 @@ describe('create a schedule with volunteers', () => {
   let schedules: unknown[]
   let assignments: unknown[]
   let profiles: { id: string; display_name: string }[]
+  let unavailability: { volunteer_profile_id: string; unavailable_on: string }[]
 
   beforeEach(() => {
     schedules = []
     assignments = []
     profiles = [{ id: 'person-1', display_name: 'Bruna' }, { id: 'person-2', display_name: 'Ana' }]
+    unavailability = []
     mocks.from.mockImplementation((table: string) => {
+      if (table === 'ministry_schedule_unavailability') {
+        const filters = new Map<string, string>()
+        const query = {
+          select: () => query,
+          gte: async (_column: string, date: string) => ({ data: unavailability.filter(entry => entry.unavailable_on >= date), error: null }),
+          upsert: async (entry: typeof unavailability[number]) => { unavailability.push(entry); return { error: null } },
+          delete: () => query,
+          eq: (column: string, value: string) => { filters.set(column, value); return query },
+          then: (resolve: (result: unknown) => unknown) => {
+            unavailability = unavailability.filter(entry => entry.unavailable_on !== filters.get('unavailable_on') || entry.volunteer_profile_id !== filters.get('volunteer_profile_id'))
+            return Promise.resolve({ error: null }).then(resolve)
+          },
+        }
+        return query
+      }
       const data = table === 'profiles' ? profiles : table === 'ministry_schedules' ? [...schedules] : table === 'ministry_schedule_assignments' ? [...assignments] : []
       const query = { select: () => query, order: () => query, eq: () => query,
         then: (resolve: (result: unknown) => unknown) => Promise.resolve({ data, error: null }).then(resolve) }
@@ -30,10 +47,14 @@ describe('create a schedule with volunteers', () => {
   })
   afterEach(cleanup)
 
-  async function openModal() {
+  async function openModal(date = '2099-12-12', observation = '') {
     render(<MemoryRouter><SchedulePage /></MemoryRouter>)
     await screen.findByRole('heading', { name: 'Nenhuma escala aberta' })
-    fireEvent.change(screen.getByLabelText('Dia do culto'), { target: { value: '2099-12-12' } })
+    fireEvent.change(screen.getByLabelText('Dia do culto'), { target: { value: date } })
+    if (observation) {
+      fireEvent.click(screen.getByRole('button', { name: 'Adicionar observação' }))
+      fireEvent.change(screen.getByLabelText(/Observação específica desta escala/), { target: { value: observation } })
+    }
     fireEvent.click(screen.getByRole('button', { name: 'Criar escala' }))
     return within(await screen.findByRole('dialog', { name: 'Distribuir funções' }))
   }
@@ -45,6 +66,55 @@ describe('create a schedule with volunteers', () => {
     fireEvent.click(modal.getByRole('button', { name: 'Cancelar' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(mocks.rpc).not.toHaveBeenCalled()
+  })
+
+  it('registra e remove a indisponibilidade sem afetar outras datas', async () => {
+    render(<MemoryRouter><SchedulePage /></MemoryRouter>)
+    await screen.findByRole('heading', { name: 'Nenhuma escala aberta' })
+    fireEvent.click(screen.getByText('Indisponibilidade de voluntários'))
+    const form = within(screen.getByRole('form', { name: 'Registrar indisponibilidade' }))
+    fireEvent.change(form.getByLabelText('Voluntário'), { target: { value: 'person-1' } })
+    fireEvent.change(form.getByLabelText('Data da indisponibilidade'), { target: { value: '2099-12-12' } })
+    fireEvent.click(form.getByRole('button', { name: 'Registrar indisponibilidade' }))
+    await screen.findByText('Indisponibilidade registrada.')
+    expect(unavailability).toEqual([{ volunteer_profile_id: 'person-1', unavailable_on: '2099-12-12' }])
+
+    function openPortaria(date: string) {
+      fireEvent.change(screen.getByLabelText('Dia do culto'), { target: { value: date } })
+      fireEvent.click(screen.getByRole('button', { name: 'Criar escala' }))
+      return within(screen.getByRole('combobox', { name: 'Selecionar voluntário para Portaria' }))
+    }
+    expect(openPortaria('2099-12-12').queryByRole('option', { name: 'Bruna' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+    expect(openPortaria('2099-12-13').getByRole('option', { name: 'Bruna' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remover indisponibilidade de Bruna em 12/12/2099' }))
+    await screen.findByText('Indisponibilidade removida.')
+    expect(unavailability).toEqual([])
+    expect(openPortaria('2099-12-12').getByRole('option', { name: 'Bruna' })).toBeTruthy()
+  })
+
+  it.each([
+    ['Nagélica da Silva', 'Mikaely', 'Johnnatan'],
+    ['Bia', 'Mikaelly', 'Jhonatan'],
+  ])('monta a sugestão com os perfis %s, %s e %s', async (nagelica, mikaely, johnnatan) => {
+    const names = ['Jasmine', 'Pedro Caio', nagelica, 'Gerson', 'Jamison', 'Letícia', 'Gaby', 'Darlan', mikaely, johnnatan]
+    profiles.push(...names.map((display_name, index) => ({ id: `couple-${index}`, display_name })))
+    schedules.push({ id: 'upcoming', service_date: '2099-12-13', service_label: 'Domingo às 18h', published_at: null, special_observation: null })
+    assignments.push({ id: 'assignment-1', schedule_id: 'upcoming', volunteer_profile_id: 'couple-0', ministry_role: 'portaria' })
+    unavailability.push(...['couple-0', 'couple-4', 'couple-6'].map(volunteer_profile_id => ({ volunteer_profile_id, unavailable_on: '2099-12-13' })))
+
+    render(<MemoryRouter><SchedulePage /></MemoryRouter>)
+    await screen.findByText('Revise a escala. Indisponíveis neste dia: Jasmine.')
+    expect(screen.getByText('1 voluntário escalado')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar sugestão' }))
+    const suggestion = within(screen.getByRole('region', { name: 'Sugestão semanal de escala' }))
+    expect(suggestion.getByText(/6 pessoas sugeridas/)).toBeTruthy()
+    expect(suggestion.queryByText('Jasmine')).toBeNull()
+    expect(suggestion.queryByText('Pedro Caio')).toBeNull()
+    for (const name of [nagelica, 'Gerson', mikaely, johnnatan]) expect(suggestion.getByText(name)).toBeTruthy()
   })
 
   it('filters assignments in the same week only when selecting volunteers for a normal service', async () => {
@@ -84,9 +154,12 @@ describe('create a schedule with volunteers', () => {
     await screen.findByText(/Escala criada com os voluntários selecionados/)
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(mocks.rpc).toHaveBeenCalledWith('create_ministry_schedule_with_assignments', {
-      p_service_date: '2099-12-12', p_service_label: 'Domingo às 10h', p_special_observation: null,
+      p_service_date: '2099-12-12', p_service_label: 'Domingo às 10h',
+      p_special_observation: 'Vestimento: saia preta ou calça preta, blusa do ministério!',
       p_assignments: [{ volunteer_profile_id: 'person-1', ministry_role: 'portaria' }, { volunteer_profile_id: 'person-1', ministry_role: 'leader' }],
     })
+    const observation = within(await screen.findByRole('complementary', { name: 'Observação da escala' }))
+    expect(observation.getAllByText('Vestimento: saia preta ou calça preta, blusa do ministério!')).toHaveLength(1)
     expect(screen.getByRole('button', { name: 'Editar escala' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Publicar escala' })).toBeTruthy()
   })
@@ -117,6 +190,24 @@ describe('create a schedule with volunteers', () => {
     fireEvent.click(modal.getByRole('button', { name: 'Salvar' }))
     await screen.findByText(/Escala criada com os voluntários selecionados/)
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('opens the saved past schedule in its month and page in the history', async () => {
+    for (const date of ['2020-02-02', '2020-01-19', '2020-01-18', '2020-01-17', '2020-01-16', '2020-01-15', '2020-01-14', '2020-01-13', '2020-01-12']) {
+      schedules.push({ id: date, service_date: date, service_label: 'Domingo às 10h', published_at: null, special_observation: null })
+    }
+    const modal = await openModal('2020-01-05', 'Chegar 15 minutos antes.')
+    fireEvent.change(modal.getByRole('combobox', { name: 'Selecionar voluntário para Portaria' }), { target: { value: 'person-1' } })
+    fireEvent.click(modal.getByRole('button', { name: 'Salvar' }))
+
+    await screen.findByText('Escala retroativa registrada no Histórico.')
+    expect((await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Mês do histórico' })).value).toBe('2020-01')
+    expect(screen.getByRole('button', { name: '2' }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByText('05/01/2020')).toBeTruthy()
+    expect(within(screen.getByRole('region', { name: 'Histórico mensal de escalas' })).getByText('Bruna')).toBeTruthy()
+    const observation = within(screen.getByRole('complementary'))
+    expect(observation.getByText('Vestimento: saia preta ou calça preta, blusa do ministério!')).toBeTruthy()
+    expect(observation.getByText('Chegar 15 minutos antes.')).toBeTruthy()
   })
 
   it('removes complementary responsibilities when a volunteer is removed from the primary role', async () => {

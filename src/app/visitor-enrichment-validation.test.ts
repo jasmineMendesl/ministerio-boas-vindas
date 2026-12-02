@@ -5,7 +5,7 @@ import {
   normalizePrayerRequest,
 } from '../../supabase/functions/_shared/visitor-validation.ts'
 
-describe('campos adicionais do cadastro público', () => {
+describe('campos adicionais do cadastro de visitantes', () => {
   it('aceita somente data de culto válida, existente e não futura', () => {
     expect(isValidServiceDate('2026-11-05', '2026-11-05')).toBe(true)
     expect(isValidServiceDate('2026-11-04', '2026-11-05')).toBe(true)

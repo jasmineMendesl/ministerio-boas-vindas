@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 
 const { rpc, invoke, query } = vi.hoisted(() => ({ rpc: vi.fn(), invoke: vi.fn(), query: vi.fn() }))
 vi.mock('../../app/AuthProvider', () => ({ useAuth: () => ({ session: { user: { id: 'staff-id' } } }) }))
@@ -17,8 +17,13 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
+function DashboardStub() {
+  const { state } = useLocation()
+  return <><h1>Dashboard</h1>{state?.decisionRegistered === true && <p>Decisão registrada</p>}</>
+}
+
 function openForm() {
-  render(<MemoryRouter initialEntries={['/decisoes/nova']}><Routes><Route path="/decisoes" element={<DecisionsModule />}><Route path="nova" element={<DecisionRegistrationPage />} /><Route index element={<p>Lista de decisões</p>} /></Route></Routes></MemoryRouter>)
+  render(<MemoryRouter initialEntries={['/decisoes/nova']}><Routes><Route path="/" element={<DashboardStub />} /><Route path="/decisoes" element={<DecisionsModule />}><Route path="nova" element={<DecisionRegistrationPage />} /></Route></Routes></MemoryRouter>)
   fireEvent.change(screen.getByLabelText(/Nome completo/), { target: { value: 'Pessoa Teste' } })
   fireEvent.change(screen.getByLabelText(/WhatsApp/), { target: { value: '(11) 99999-0001' } })
   return screen.getByRole('button', { name: 'Registrar decisão' }).closest('form')!
@@ -32,7 +37,8 @@ it('envia somente uma requisição para cinco tentativas durante o salvamento', 
   expect(rpc).toHaveBeenCalledTimes(1)
   expect((screen.getByRole('button', { name: 'Registrando...' }) as HTMLButtonElement).disabled).toBe(true)
   finish({ data: 'decision-id', error: null })
-  expect(await screen.findByText('Lista de decisões')).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeTruthy()
+  expect(screen.getByText('Decisão registrada')).toBeTruthy()
   expect(invoke).toHaveBeenCalledTimes(1)
 })
 

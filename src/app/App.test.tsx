@@ -1,35 +1,36 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 
 const authMocks = vi.hoisted(() => ({
-  session: null as null | { user: { email: string } },
+  session: null as null | { user: { email: string; id?: string } },
+  role: 'admin' as 'admin' | 'team',
   signInWithPassword: vi.fn(),
   signOut: vi.fn(),
-  invokeVisitorFunction: vi.fn(),
+  from: vi.fn(),
 }))
 
 vi.mock('./AuthProvider', () => ({
-  useAuth: () => ({ session: authMocks.session, role: 'admin', loading: false }),
+  useAuth: () => ({ session: authMocks.session, role: authMocks.role, loading: false }),
 }))
 
 vi.mock('../lib/supabase', () => ({
   supabase: {
+    from: authMocks.from,
     auth: { signInWithPassword: authMocks.signInWithPassword, signOut: authMocks.signOut },
-    functions: { invoke: authMocks.invokeVisitorFunction },
   },
 }))
 
 import { App } from './App'
 
 describe('rotas e autenticação da equipe', () => {
-  afterEach(() => cleanup())
+  afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
   beforeEach(() => {
     authMocks.session = null
+    authMocks.role = 'admin'
     authMocks.signInWithPassword.mockResolvedValue({ error: null })
-    authMocks.invokeVisitorFunction.mockResolvedValue({ data: { ok: true }, error: null })
   })
 
   it('redireciona rotas internas para login quando não há sessão', () => {
@@ -42,19 +43,142 @@ describe('rotas e autenticação da equipe', () => {
     const user = userEvent.setup()
     render(<MemoryRouter initialEntries={['/visitantes']}><App /></MemoryRouter>)
     expect(screen.getByRole('heading', { name: 'Visitantes' })).toBeTruthy()
-    await user.click(screen.getAllByRole('link', { name: 'Dashboard' })[0])
-    expect(screen.getByRole('heading', { name: 'Bom dia, equipe' })).toBeTruthy()
-    await user.click(screen.getAllByRole('link', { name: 'Decisões' })[0])
-    expect(screen.getByRole('heading', { name: 'Decisões de Fé e Vidas Transformadas' })).toBeTruthy()
-    await user.click(screen.getAllByRole('link', { name: 'Pertencer' })[0])
-    expect(screen.getByRole('heading', { name: 'Projeto Pertencer' })).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Formulário de visitantes' })).toBeNull()
     const sidebar = screen.getByRole('complementary')
+    const menu = within(sidebar).getByRole('navigation', { name: 'Menu principal' })
+    await user.click(within(menu).getByRole('link', { name: 'Dashboard' }))
+    expect(screen.getByRole('heading', { name: 'Bom dia, equipe' })).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Formulário de visitantes' })).toBeNull()
+    expect(within(menu).queryByRole('link', { name: 'Aceitações / Reconciliações' })).toBeNull()
+    await user.click(within(menu).getByRole('link', { name: 'Projeto Pertencer' }))
+    expect(screen.getByRole('heading', { name: 'Projeto Pertencer' })).toBeTruthy()
     expect(sidebar.classList.contains('sidebar')).toBe(true)
-    expect(within(sidebar).getByRole('link', { name: 'Acolher Visitante' })).toBeTruthy()
-    expect(within(sidebar).getByRole('navigation', { name: 'Menu principal' }).querySelectorAll('a')).toHaveLength(6)
-    expect(screen.getAllByText('Confirmado').some(node => node.classList.contains('status-positive'))).toBe(true)
-    expect(screen.getAllByText('Ausente justificado').some(node => node.classList.contains('status-negative'))).toBe(true)
-    expect(screen.getAllByText('Aguardando resposta').some(node => node.classList.contains('status-pending'))).toBe(true)
+    expect(within(sidebar).queryByRole('link', { name: 'Acolher Visitante' })).toBeNull()
+    expect(within(menu).getAllByRole('link')).toHaveLength(6)
+    expect(within(menu).getByRole('link', { name: 'Projeto Pertencer' }).getAttribute('aria-current')).toBe('page')
+  })
+
+  it('abre o cadastro manual de visitantes pelo Dashboard para a equipe', async () => {
+    authMocks.session = { user: { email: 'equipe@example.org' } }
+    authMocks.role = 'team'
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={['/']}><App /></MemoryRouter>)
+
+    await user.click(screen.getByRole('button', { name: 'Cadastrar Visitante' }))
+    const form = await screen.findByRole('dialog', { name: 'Cadastrar visitante' })
+    expect(within(form).getByRole('button', { name: 'Concluir' })).toBeTruthy()
+
+    await user.click(within(form).getByRole('button', { name: 'Cancelar' }))
+    expect(screen.queryByRole('dialog', { name: 'Cadastrar visitante' })).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Visitantes' })).toBeTruthy()
+  })
+
+  it.each([true, false])('mostra o próximo Café Pertencer no Dashboard e abre o roteiro para a equipe (escalado: %s)', async assigned => {
+    authMocks.session = { user: { id: 'team-1', email: 'equipe@example.org' } }
+    authMocks.role = 'team'
+    const tables: Record<string, Record<string, unknown>[]> = {
+      pertencer_events: [
+        { id: 'closed', event_date: '2099-12-11', title: 'Café encerrado', closed_at: '2099-12-11' },
+        { id: 'upcoming', event_date: '2099-12-12', title: 'Café de dezembro', closed_at: null },
+      ],
+      pertencer_agenda_items: [
+        { event_id: 'upcoming', sequence: 7, title: 'Mídia', volunteer_profile_id: 'team-2' },
+        { event_id: 'upcoming', sequence: 6, title: 'Recepção', volunteer_profile_id: assigned ? 'team-1' : 'team-2' },
+        { event_id: 'upcoming', sequence: 1, title: 'Oração inicial', volunteer_profile_id: assigned ? 'team-1' : 'team-2' },
+        { event_id: 'closed', sequence: 2, title: 'Dinâmica', volunteer_profile_id: 'team-1' },
+      ],
+      profiles: [{ id: 'team-1', display_name: 'Ana', active: true }, { id: 'team-2', display_name: 'Bruna', active: true }],
+      ministry_schedule_assignments: [{ schedule_id: 'service-1', volunteer_profile_id: 'team-1', ministry_role: 'portaria' }],
+      ministry_schedules: [{ id: 'service-1', service_date: '2099-12-13', service_label: 'Domingo às 18h', published_at: '2099-12-10T12:00:00Z' }],
+    }
+    authMocks.from.mockImplementation((table: string) => {
+      let rows = [...(tables[table] ?? [])]
+      const query = {
+        select: () => query,
+        eq: (column: string, value: unknown) => { rows = rows.filter(row => row[column] === value); return query },
+        is: (column: string, value: unknown) => query.eq(column, value),
+        in: (column: string, values: unknown[]) => { rows = rows.filter(row => values.includes(row[column])); return query },
+        gte: (column: string, value: string) => { rows = rows.filter(row => String(row[column]) >= value); return query },
+        lt: (column: string, value: string) => { rows = rows.filter(row => String(row[column]) < value); return query },
+        order: (column: string) => { rows.sort((a, b) => String(a[column]).localeCompare(String(b[column]))); return query },
+        limit: (limit: number) => { rows = rows.slice(0, limit); return query },
+        range: (start: number, end: number) => { rows = rows.slice(start, end + 1); return query },
+        then: (resolve: (result: unknown) => unknown) => Promise.resolve({ data: rows, count: rows.length, error: null }).then(resolve),
+      }
+      return query
+    })
+
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={['/']}><App /></MemoryRouter>)
+    const serviceCard = screen.getByRole('link', { name: 'Minha próxima escala' })
+    await within(serviceCard).findByText('Abrir escala e confirmação de leitura')
+    expect(serviceCard.getAttribute('href')).toBe('/escala?schedule=service-1')
+    const card = screen.getByRole('link', { name: 'Escala do Projeto Pertencer' })
+    await within(card).findByText('Café de dezembro · 12 de dezembro')
+    if (assigned) {
+      const roles = within(card).getByRole('list', { name: 'Minhas funções no próximo café' })
+      expect(within(roles).getAllByRole('listitem').map(item => item.textContent)).toEqual(['Oração inicial', 'Recepção'])
+    } else {
+      expect(within(card).getByText('Você não tem funções atribuídas neste café.')).toBeTruthy()
+    }
+
+    await user.click(card)
+    expect(screen.getByRole('tab', { name: 'Roteiro do encontro' }).getAttribute('aria-selected')).toBe('true')
+    expect((await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Voluntário responsável por Mídia' })).value).toBe('team-2')
+  })
+
+  it('abre o formulário de decisão pelo Dashboard e retorna ao cancelar', async () => {
+    authMocks.session = { user: { email: 'equipe@example.org' } }
+    authMocks.role = 'team'
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={['/']}><App /></MemoryRouter>)
+
+    await user.click(screen.getByRole('button', { name: 'Registrar nova decisão' }))
+    expect(screen.getByRole('heading', { name: 'Registrar nova decisão' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }))
+    expect(screen.getByRole('heading', { name: 'Bom dia, equipe' })).toBeTruthy()
+  })
+
+  it('abre e fecha o menu lateral mobile e respeita as permissões da equipe', async () => {
+    authMocks.session = { user: { email: 'equipe@example.org' } }
+    authMocks.role = 'team'
+    const desktop = Object.assign(new EventTarget(), { matches: false })
+    vi.stubGlobal('matchMedia', vi.fn(() => desktop))
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={['/visitantes']}><App /></MemoryRouter>)
+    const open = screen.getByRole('button', { name: 'Abrir menu' })
+    const drawer = document.getElementById(open.getAttribute('aria-controls')!) as HTMLDialogElement
+    // jsdom does not implement the native dialog methods.
+    drawer.showModal = () => { drawer.open = true }
+    drawer.close = () => { drawer.open = false; fireEvent(drawer, new Event('close')) }
+
+    expect(screen.queryByRole('navigation', { name: 'Menu inferior' })).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await user.click(open)
+    const dialog = screen.getByRole('dialog', { name: 'Menu principal' })
+    expect(open.getAttribute('aria-expanded')).toBe('true')
+    expect(within(dialog).queryByRole('link', { name: 'Usuários' })).toBeNull()
+    expect(within(dialog).queryByRole('link', { name: 'Relatórios' })).toBeNull()
+    expect(within(dialog).queryByRole('link', { name: 'Decisões' })).toBeNull()
+    expect(within(dialog).getByRole('link', { name: 'Visitantes' }).getAttribute('aria-current')).toBe('page')
+    await user.click(within(dialog).getByRole('button', { name: 'Fechar menu' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(open.getAttribute('aria-expanded')).toBe('false')
+
+    await user.click(open)
+    fireEvent.click(dialog)
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    await user.click(open)
+    desktop.matches = true
+    act(() => { desktop.dispatchEvent(new Event('change')) })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    desktop.matches = false
+
+    await user.click(open)
+    await user.click(within(dialog).getByRole('link', { name: 'Dashboard' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Bom dia, equipe' })).toBeTruthy()
   })
 
   it('envia credenciais ao Supabase e mostra uma mensagem genérica em caso de falha', async () => {
@@ -67,36 +191,9 @@ describe('rotas e autenticação da equipe', () => {
     expect(screen.getByRole('alert').textContent).toContain('Confira seu e-mail e sua senha')
   })
 
-  it('mantém o formulário público acessível sem sessão, mantém a data do culto e envia os campos do cadastro', async () => {
-    const user = userEvent.setup()
+  it('encaminha o endereço antigo do formulário público para o login quando não há sessão', async () => {
     render(<MemoryRouter initialEntries={['/visitante']}><App /></MemoryRouter>)
-    expect(screen.getByRole('heading', { name: /Que bom ter voc/  })).toBeTruthy()
-    expect(screen.getByLabelText(/Seu nome/)).toBeTruthy()
-    expect(screen.getByLabelText(/Telefone com DDD/)).toBeTruthy()
-    expect(screen.queryByText(/primeira vez conosco/i)).toBeNull()
-    expect(screen.getByLabelText(/Dia em que/)).toBeTruthy()
-    expect(screen.getByLabelText(/Deseja deixar um pedido/)).toBeTruthy()
-    expect(screen.getByRole('checkbox', { name: /Aceito receber uma mensagem/ })).toBeTruthy()
-    expect(screen.queryByLabelText('E-mail')).toBeNull()
-    expect(screen.queryByLabelText('Senha')).toBeNull()
-    await user.type(screen.getByLabelText(/Seu nome/), 'Marina Exemplo')
-    await user.type(screen.getByLabelText(/Telefone com DDD/), '11987654321')
-    await user.type(screen.getByLabelText(/Deseja deixar um pedido/), 'Ore por nossa família.')
-    await user.click(screen.getByRole('checkbox', { name: /Aceito receber uma mensagem/ }))
-    expect(screen.getByRole('button', { name: 'Concluir' })).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Concluir' }))
-    await waitFor(() => expect(authMocks.invokeVisitorFunction).toHaveBeenCalledWith(
-      'public-visitor-register',
-      expect.objectContaining({ body: expect.objectContaining({
-        name: 'Marina Exemplo',
-        phone: '+5511987654321',
-        visitedOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
-        prayerRequest: 'Ore por nossa família.',
-        contactConsent: true,
-        website: '',
-        startedAt: expect.any(Number),
-      }) }),
-    ))
-    expect(await screen.findByRole('status')).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Bem-vindo de volta' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Concluir' })).toBeNull()
   })
 })

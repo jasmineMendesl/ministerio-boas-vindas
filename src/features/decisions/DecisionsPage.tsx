@@ -3,6 +3,7 @@ import { useNavigate, Outlet } from 'react-router-dom'
 import { ArrowLeft, CalendarDays, ChevronDown, Heart, MessageCircle, Pencil, Search, Share2, Sparkles, Trash2, UsersRound, X } from 'lucide-react'
 import { Button } from '../../components/ui/button'
 import { PageHeader } from '../../components/PageHeader'
+import { DeleteDecisionDialog } from './DeleteDecisionDialog'
 import { addDecision, type DecisionRecord, type DecisionType } from './decision-data'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../app/AuthProvider'
@@ -103,7 +104,6 @@ function Choice({ value, selected, onSelect, title, subtitle }: { value: string;
 export function DecisionsPage() {
   const { records, notice, setNotice, loading, refreshRecords, eventId } = useDecisionsContext()
   const { role } = useAuth()
-  const navigate = useNavigate()
   const [savingStatusId, setSavingStatusId] = useState<string | null>(null)
   const [editingRecord, setEditingRecord] = useState<DecisionRecord | null>(null)
   const [editName, setEditName] = useState('')
@@ -206,7 +206,7 @@ export function DecisionsPage() {
   }
 
   return <div className="animate-in min-w-0 space-y-4 text-[#161616] sm:space-y-5">
-    <PageHeader eyebrow="MÓDULO PASTORAL · DADOS DO SUPABASE" title="Decisões de Fé e Vidas Transformadas" description="“Digo-vos que assim haverá alegria no céu por um pecador que se arrepende.” — Lucas 15:7" actions={<><Button onClick={() => navigate('/decisoes/nova')} size="sm" className="h-10 min-w-0 rounded-lg bg-[#8A6729] px-3 text-sm sm:px-4"><Heart size={15} fill="currentColor"/>Registrar Nova Decisão</Button><Button type="button" variant="outline" size="icon" onClick={shareScreen} aria-label="Copiar link da tela" title="Copiar link desta tela" className="size-10 shrink-0 rounded-lg bg-white"><Share2 size={15}/></Button></>}/>
+    <PageHeader eyebrow="MÓDULO PASTORAL · DADOS DO SUPABASE" title="Decisões de Fé e Vidas Transformadas" description="“Digo-vos que assim haverá alegria no céu por um pecador que se arrepende.” — Lucas 15:7" actions={<Button type="button" variant="outline" size="icon" onClick={shareScreen} aria-label="Copiar link da tela" title="Copiar link desta tela" className="size-10 shrink-0 rounded-lg bg-white"><Share2 size={15}/></Button>}/>
 
     {notice && <div role="status" className="flex items-start justify-between gap-3 rounded-xl border border-[#F0E6D2] bg-white px-3 py-2.5 text-xs"><span>{notice}</span><button type="button" aria-label="Fechar aviso" onClick={() => setNotice('')}><X size={14}/></button></div>}
     {loading && <div role="status" className="rounded-xl border border-[#E5DDCF] bg-white px-3 py-2 text-xs text-[#68645C]">Carregando decisões do Supabase...</div>}
@@ -254,12 +254,19 @@ export function DecisionsPage() {
 
     </div>
     {editingRecord && <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/45 p-4" onMouseDown={event => { if (event.target === event.currentTarget && !decisionSaving) setEditingRecord(null) }}><section role="dialog" aria-modal="true" aria-labelledby="edit-decision-title" className="my-auto max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-6"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[.14em] text-[#8A6729]">Administração</p><h2 id="edit-decision-title" className="mt-1 text-lg font-semibold">Editar decisão</h2><p className="mt-1 text-sm text-[#68645C]">Atualize os dados desta decisão registrada.</p><p className="mt-2 text-xs leading-5 text-[#68645C]">Nome e telefone pertencem ao cadastro da pessoa e também serão atualizados nos outros registros dela.</p></div><button type="button" aria-label="Fechar edição" disabled={decisionSaving} onClick={() => setEditingRecord(null)} className="rounded-lg p-2 text-[#68645C] hover:bg-[#F7F2E8]"><X size={17}/></button></div><form onSubmit={saveDecisionEdit} className="mt-5 space-y-4"><label className="block text-sm font-medium">Nome completo<input className="form-input mt-1.5 h-10 text-sm" maxLength={120} required value={editName} onChange={event => setEditName(event.target.value)}/></label><div className="grid gap-3 sm:grid-cols-2"><label className="block text-sm font-medium">WhatsApp<input className="form-input mt-1.5 h-10 text-sm" type="tel" inputMode="tel" maxLength={30} required value={editPhone} onChange={event => setEditPhone(event.target.value)}/></label><label className="block text-sm font-medium">Data da decisão<input className="form-input mt-1.5 h-10 text-sm" type="date" max={churchDate()} required value={editDecidedOn} onChange={event => setEditDecidedOn(event.target.value)}/></label></div><fieldset><legend className="mb-2 text-sm font-medium">Tipo de decisão</legend><div className="grid gap-2 sm:grid-cols-2"><Choice value="acceptance" selected={editType === 'acceptance'} onSelect={value => setEditType(value as DecisionType)} title="Aceitação"/><Choice value="reconciliation" selected={editType === 'reconciliation'} onSelect={value => setEditType(value as DecisionType)} title="Reconciliação"/></div></fieldset><fieldset><legend className="mb-2 text-sm font-medium">Já é batizado(a) nas águas?</legend><div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2"><Choice value="true" selected={editBaptized === 'true'} onSelect={setEditBaptized} title="Sim, já batizado(a)"/><Choice value="false" selected={editBaptized === 'false'} onSelect={setEditBaptized} title="Não"/></div></fieldset><fieldset><legend className="mb-2 text-sm font-medium">Aceita receber mensagem da igreja?</legend><div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2"><Choice value="true" selected={editAcceptsMessages === 'true'} onSelect={setEditAcceptsMessages} title="Sim, aceita receber"/><Choice value="false" selected={editAcceptsMessages === 'false'} onSelect={setEditAcceptsMessages} title="Não deseja receber"/></div></fieldset><label className="block text-sm font-medium">Observações<textarea className="form-input form-textarea mt-1.5 min-h-24 text-sm" maxLength={4000} value={editObservations} onChange={event => setEditObservations(event.target.value)}/></label>{decisionActionError && <p role="alert" className="status-negative rounded-lg border px-3 py-2 text-sm">{decisionActionError}</p>}<div className="flex flex-col-reverse gap-2 border-t border-[#E5DDCF] pt-4 sm:flex-row sm:justify-end"><Button type="button" variant="outline" disabled={decisionSaving} onClick={() => setEditingRecord(null)} className="min-h-10 px-4 text-sm">Cancelar</Button><Button type="submit" disabled={decisionSaving} className="min-h-10 bg-[#8A6729] px-5 text-sm">{decisionSaving ? 'Salvando...' : 'Salvar alterações'}</Button></div></form></section></div>}
-    {recordToDelete && <div className="fixed inset-0 z-[60] grid place-items-center bg-black/50 p-4"><section role="alertdialog" aria-modal="true" aria-labelledby="delete-decision-title" className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl"><div className="flex items-start gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#FFF1EF] text-[#9B3B32]"><Trash2 size={18}/></span><div><h2 id="delete-decision-title" className="text-lg font-semibold">Excluir esta decisão?</h2><p className="mt-1 text-sm text-[#68645C]">A decisão de {recordToDelete.personName} será removida. O acompanhamento, o histórico e os convites associados também serão excluídos. O cadastro da pessoa será mantido.</p></div></div>{decisionActionError && <p role="alert" className="status-negative mt-3 rounded-lg border px-3 py-2 text-sm">{decisionActionError}</p>}<div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><Button type="button" variant="outline" disabled={decisionDeleting} onClick={() => { setRecordToDelete(null); setDecisionActionError('') }} className="min-h-10 px-4 text-sm">Cancelar</Button><Button type="button" disabled={decisionDeleting} onClick={() => void deleteDecision()} className="min-h-10 bg-[#9B3B32] px-4 text-sm hover:bg-[#812F28]">{decisionDeleting ? 'Excluindo...' : 'Confirmar exclusão'}</Button></div></section></div>}
+    {recordToDelete && <DeleteDecisionDialog
+      personName={recordToDelete.personName}
+      decisionDetails={`${decisionLabels[recordToDelete.type]} · ${formatDate(recordToDelete.decidedOn)}`}
+      deleting={decisionDeleting}
+      error={decisionActionError}
+      onCancel={() => { setRecordToDelete(null); setDecisionActionError('') }}
+      onConfirm={() => void deleteDecision()}
+    />}
   </div>
 }
 
 export function DecisionRegistrationPage() {
-  const { records, setNotice, refreshRecords } = useDecisionsContext()
+  const { records } = useDecisionsContext()
   const { session } = useAuth()
   const navigate = useNavigate()
   const [error, setError] = useState('')
@@ -310,7 +317,7 @@ export function DecisionRegistrationPage() {
         p_notes: record.observations || null,
       })
       if (saveError) {
-        setError(saveError.code === '23505' ? 'Já existe uma decisão deste tipo para esta pessoa nesta data. Confira a lista de decisões.' : saveError.code === '22023' ? 'Confira os dados da decisão. A data não pode ser futura no horário de São Paulo.' : 'Não foi possível registrar a decisão. Confira a lista antes de reenviar e tente novamente.')
+        setError(saveError.code === '23505' ? 'Já existe uma decisão deste tipo para esta pessoa nesta data.' : saveError.code === '22023' ? 'Confira os dados da decisão. A data não pode ser futura no horário de São Paulo.' : 'Não foi possível registrar a decisão. Confira os dados e tente novamente.')
         return
       }
       if (typeof decisionId === 'string') {
@@ -318,11 +325,9 @@ export function DecisionRegistrationPage() {
           await supabase.functions.invoke('notify-decision-created', { body: { decisionId } })
         } catch { /* A falha na notificação não desfaz o cadastro da decisão. */ }
       }
-      await refreshRecords()
-      setNotice('Decisão registrada e pendência de primeiro contato criada no Supabase.')
-      navigate('/decisoes')
+      navigate('/', { replace: true, state: { decisionRegistered: true } })
     } catch {
-      setError('Não foi possível confirmar o registro. Confira a lista de decisões antes de tentar novamente.')
+      setError('Não foi possível confirmar o registro. Tente novamente.')
     } finally {
       submitting.current = false
       setSaving(false)
@@ -330,7 +335,7 @@ export function DecisionRegistrationPage() {
   }
 
   return <main className="animate-in mx-auto w-full min-w-0 max-w-3xl space-y-4 text-[#161616] sm:space-y-5">
-    <PageHeader eyebrow="MÓDULO PASTORAL" title="Registrar nova decisão" description="Registre a decisão e inicie o acompanhamento da pessoa." actions={<Button type="button" variant="outline" size="sm" onClick={() => navigate('/decisoes')} className="min-h-10 rounded-lg px-3 text-sm"><ArrowLeft size={15}/> Voltar para decisões</Button>}/>
+    <PageHeader eyebrow="ACOLHIMENTO" title="Registrar nova decisão" description="Registre a decisão e inicie o acompanhamento da pessoa." actions={<Button type="button" variant="outline" size="sm" onClick={() => navigate('/', { replace: true })} className="min-h-10 rounded-lg px-3 text-sm"><ArrowLeft size={15}/> Voltar ao Dashboard</Button>}/>
     <form onSubmit={submitDecision} className="min-w-0 space-y-5 rounded-2xl border border-[#E5DDCF] bg-white p-4 shadow-[0_4px_14px_rgba(0,0,0,.04)] sm:p-7">
       <label className="block text-sm font-medium">Nome completo <span className="text-red-600">*</span><input className="form-input mt-2 h-11 text-sm" autoComplete="name" maxLength={120} required value={name} onChange={event => setName(event.target.value)} placeholder="Nome completo da pessoa"/></label>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -342,7 +347,7 @@ export function DecisionRegistrationPage() {
       <fieldset><legend className="mb-2 text-sm font-medium">Aceita receber mensagem da igreja?</legend><div className="grid grid-cols-1 gap-2 rounded-xl bg-[#F7F2E8] p-1.5 min-[420px]:grid-cols-2"><Choice value="true" selected={acceptsMessages === 'true'} onSelect={setAcceptsMessages} title="Sim, aceita receber"/><Choice value="false" selected={acceptsMessages === 'false'} onSelect={setAcceptsMessages} title="Não deseja receber"/></div></fieldset>
       <label className="block text-sm font-medium">Pedido de oração ou observação pastoral<textarea className="form-input form-textarea mt-2 min-h-[110px] text-sm" maxLength={4000} value={observations} onChange={event => setObservations(event.target.value)} placeholder="Observações relevantes para o acompanhamento"/></label>
       {error && <p role="alert" className="status-negative rounded-lg border px-3 py-2.5 text-sm">{error}</p>}
-      <div className="flex flex-col-reverse gap-2 border-t border-[#E5DDCF] pt-4 sm:flex-row sm:justify-end"><Button type="button" variant="outline" onClick={() => navigate('/decisoes')} className="h-10 px-4 text-sm">Cancelar</Button><Button type="submit" disabled={saving} className="h-10 rounded-lg bg-[#8A6729] px-5 text-sm">{saving ? 'Registrando...' : 'Registrar decisão'}</Button></div>
+      <div className="flex flex-col-reverse gap-2 border-t border-[#E5DDCF] pt-4 sm:flex-row sm:justify-end"><Button type="button" variant="outline" onClick={() => navigate('/', { replace: true })} className="h-10 px-4 text-sm">Cancelar</Button><Button type="submit" disabled={saving} className="h-10 rounded-lg bg-[#8A6729] px-5 text-sm">{saving ? 'Registrando...' : 'Registrar decisão'}</Button></div>
       <p className="text-xs leading-5 text-[#68645C]">A decisão e a pendência de acompanhamento serão gravadas no Supabase.</p>
     </form>
   </main>
