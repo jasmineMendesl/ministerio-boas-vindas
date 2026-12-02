@@ -7,6 +7,7 @@ import { useAuth } from '../../app/AuthProvider'
 import { supabase } from '../../lib/supabase'
 import { churchDate } from '../../lib/church-date'
 import { getServiceDay } from '../../lib/service-day'
+import { ScheduleReadingConfirmation } from '../schedule/ScheduleReadingConfirmation'
 
 type Stats = { visitorsThisMonth: number; decisionsThisMonth: number; awaitingContact: number; invitations: number; nextEvent: string; sundayVisitors: number; thursdayVisitors: number; sundayAcceptances: number; thursdayAcceptances: number; comparisonYear: number }
 type GiftReportDay = { service_date: string; gifts_delivered: number }
@@ -142,6 +143,8 @@ export function DashboardPage() {
   const fillRate = visitorMetrics?.gifts != null && visitorMetrics.registrations != null
     ? `${visitorMetrics.gifts > 0 ? Math.round((visitorMetrics.registrations / visitorMetrics.gifts) * 100) : 0}%`
     : '—'
+  const nextAssignment = personalAssignments[0]
+  const viewerId = session?.user.id
 
   return <div className="animate-in space-y-5 text-[#161616]">
     <PageHeader icon={ChartNoAxesCombined} eyebrow="VISÃO GERAL · DADOS DO SUPABASE" title={`Bom dia, ${displayName ?? 'equipe'}`} description="Acolhimento e acompanhamento da comunidade." actions={
@@ -152,7 +155,24 @@ export function DashboardPage() {
     }/>
     {state?.decisionRegistered === true && <p role="status" className="status-positive rounded-lg border px-3 py-2 text-sm">Decisão registrada e pendência de primeiro contato criada.</p>}
     <div className="grid gap-3 lg:grid-cols-2">
-      <Link to={personalAssignments[0] ? `/escala?schedule=${encodeURIComponent(personalAssignments[0].id)}` : '/escala'} aria-label="Minha próxima escala" className={scheduleCardClassName}><div className="flex items-start gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#8A6729] text-white"><CalendarDays size={19}/></span><div className="min-w-0"><p className="text-xs font-semibold uppercase tracking-wide text-[#8A6729]">Minha próxima escala</p>{personalScheduleError ? <p className="mt-1 text-sm text-[#68645C]">A escala estará disponível após a configuração do banco de dados.</p> : personalAssignments.length ? <><p className="mt-1 font-semibold capitalize">{new Date(`${personalAssignments[0].date}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })} · {personalAssignments[0].service}</p><div className="mt-2 flex flex-wrap gap-2">{personalAssignments[0].roles.map((assignedRole, index) => <span key={`${assignedRole}-${index}`} className="rounded-full bg-white px-3 py-1 text-xs font-medium text-[#34322E]">{scheduleRoleNames[assignedRole] ?? assignedRole}</span>)}</div>{personalAssignments[0].published && <p className="mt-2 text-xs font-medium text-[#6B4F1D]">Abrir escala e confirmação de leitura</p>}</> : <p className="mt-1 text-sm text-[#68645C]">Você ainda não está escalado para um próximo culto.</p>}</div></div></Link>
+      <article className={scheduleCardClassName}>
+        <Link to={nextAssignment ? `/escala?schedule=${encodeURIComponent(nextAssignment.id)}` : '/escala'} aria-label="Minha próxima escala" className="flex items-start gap-3 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8A6729] focus-visible:ring-offset-2">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#8A6729] text-white"><CalendarDays size={19}/></span>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wide text-[#8A6729]">Minha próxima escala</p>
+            {personalScheduleError ? <p className="mt-1 text-sm text-[#68645C]">A escala estará disponível após a configuração do banco de dados.</p> : nextAssignment ? <>
+              <p className="mt-1 font-semibold capitalize">{new Date(`${nextAssignment.date}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })} · {nextAssignment.service}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {nextAssignment.roles.map((assignedRole, index) => <span key={`${assignedRole}-${index}`} className="rounded-full bg-white px-3 py-1 text-xs font-medium text-[#34322E]">{scheduleRoleNames[assignedRole] ?? assignedRole}</span>)}
+              </div>
+              <p className="mt-2 text-xs font-medium text-[#6B4F1D]">Abrir escala</p>
+            </> : <p className="mt-1 text-sm text-[#68645C]">Você ainda não está escalado para um próximo culto.</p>}
+          </div>
+        </Link>
+        {nextAssignment?.published && viewerId && <div className="mt-3 sm:pl-[52px]">
+          <ScheduleReadingConfirmation key={`${viewerId}:${nextAssignment.id}`} scheduleId={nextAssignment.id} kind="service" volunteers={[{ id: viewerId, name: displayName ?? 'Você' }]} viewerId={viewerId} isAdmin={false} compact/>
+        </div>}
+      </article>
       <Link to="/pertencer?tab=agenda" aria-label="Escala do Projeto Pertencer" className={scheduleCardClassName}>
         <div className="flex items-start gap-3">
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#8A6729] text-white"><Coffee size={19}/></span>

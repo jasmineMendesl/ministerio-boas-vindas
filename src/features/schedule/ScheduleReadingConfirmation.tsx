@@ -8,11 +8,12 @@ type Props = {
   volunteers: { id: string; name: string }[]
   viewerId: string
   isAdmin: boolean
+  compact?: boolean
 }
 
 type Confirmation = { volunteer_profile_id: string; confirmed_at: string }
 
-export function ScheduleReadingConfirmation({ scheduleId, kind, volunteers, viewerId, isAdmin }: Props) {
+export function ScheduleReadingConfirmation({ scheduleId, kind, volunteers, viewerId, isAdmin, compact = false }: Props) {
   const [confirmations, setConfirmations] = useState<Confirmation[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
@@ -61,7 +62,7 @@ export function ScheduleReadingConfirmation({ scheduleId, kind, volunteers, view
   const confirmedIds = new Set(confirmations.map(item => item.volunteer_profile_id))
   const confirmedCount = volunteers.filter(volunteer => confirmedIds.has(volunteer.id)).length
 
-  return <section aria-label="Confirmação de leitura" className="space-y-3 rounded-xl border border-[#E5DDCF] bg-[#FBF9F4] p-3.5 sm:p-4">
+  return <section aria-label="Confirmação de leitura" className={compact ? 'space-y-2' : 'space-y-3 rounded-xl border border-[#E5DDCF] bg-[#FBF9F4] p-3.5 sm:p-4'}>
     {canConfirm && (confirmed
       ? <p role="status" className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-[#2F6B3A]"><CheckCheck size={17}/>Leitura confirmada</p>
       : <button type="button" disabled={loading || saving} onClick={() => void confirm()} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#8A6729] px-4 text-sm font-semibold text-white hover:bg-[#6B4F1D] disabled:opacity-60 sm:w-auto"><CheckCheck size={17}/>{saving ? 'Confirmando…' : 'Confirmar leitura'}</button>)}

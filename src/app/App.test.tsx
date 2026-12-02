@@ -9,6 +9,7 @@ const authMocks = vi.hoisted(() => ({
   signInWithPassword: vi.fn(),
   signOut: vi.fn(),
   from: vi.fn(),
+  rpc: vi.fn(),
 }))
 
 vi.mock('./AuthProvider', () => ({
@@ -18,6 +19,7 @@ vi.mock('./AuthProvider', () => ({
 vi.mock('../lib/supabase', () => ({
   supabase: {
     from: authMocks.from,
+    rpc: authMocks.rpc,
     auth: { signInWithPassword: authMocks.signInWithPassword, signOut: authMocks.signOut },
   },
 }))
@@ -73,7 +75,11 @@ describe('rotas e autenticação da equipe', () => {
     expect(screen.getByRole('heading', { name: 'Visitantes' })).toBeTruthy()
   })
 
-  it.each([true, false])('mostra o próximo Café Pertencer no Dashboard e abre o roteiro para a equipe (escalado: %s)', async assigned => {
+  it.each([
+    { assigned: true, status: 'pending' },
+    { assigned: false, status: 'confirmed' },
+    { assigned: true, status: 'draft' },
+  ])('mostra os atalhos do Dashboard para a equipe (escalado no Café: $assigned, escala: $status)', async ({ assigned, status }) => {
     authMocks.session = { user: { id: 'team-1', email: 'equipe@example.org' } }
     authMocks.role = 'team'
     const tables: Record<string, Record<string, unknown>[]> = {
@@ -89,8 +95,10 @@ describe('rotas e autenticação da equipe', () => {
       ],
       profiles: [{ id: 'team-1', display_name: 'Ana', active: true }, { id: 'team-2', display_name: 'Bruna', active: true }],
       ministry_schedule_assignments: [{ schedule_id: 'service-1', volunteer_profile_id: 'team-1', ministry_role: 'portaria' }],
-      ministry_schedules: [{ id: 'service-1', service_date: '2099-12-13', service_label: 'Domingo às 18h', published_at: '2099-12-10T12:00:00Z' }],
+      ministry_schedules: [{ id: 'service-1', service_date: '2099-12-13', service_label: 'Domingo às 18h', published_at: status === 'draft' ? null : '2099-12-10T12:00:00Z' }],
+      ministry_schedule_read_confirmations: status === 'confirmed' ? [{ schedule_id: 'service-1', volunteer_profile_id: 'team-1', confirmed_at: '2099-12-10T13:00:00Z' }] : [],
     }
+    authMocks.rpc.mockReset().mockResolvedValue({ data: '2099-12-10T13:00:00Z', error: null })
     authMocks.from.mockImplementation((table: string) => {
       let rows = [...(tables[table] ?? [])]
       const query = {
@@ -111,8 +119,23 @@ describe('rotas e autenticação da equipe', () => {
     const user = userEvent.setup()
     render(<MemoryRouter initialEntries={['/']}><App /></MemoryRouter>)
     const serviceCard = screen.getByRole('link', { name: 'Minha próxima escala' })
-    await within(serviceCard).findByText('Abrir escala e confirmação de leitura')
+    await within(serviceCard).findByText('Abrir escala')
     expect(serviceCard.getAttribute('href')).toBe('/escala?schedule=service-1')
+    const scheduleCard = within(serviceCard.closest('article')!)
+    if (status === 'pending') {
+      const confirm = await scheduleCard.findByRole<HTMLButtonElement>('button', { name: 'Confirmar leitura' })
+      await waitFor(() => expect(confirm.disabled).toBe(false))
+      await user.click(confirm)
+      expect(authMocks.rpc).toHaveBeenCalledExactlyOnceWith('confirm_ministry_schedule_reading', { p_schedule_id: 'service-1' })
+      expect(await scheduleCard.findByText('Leitura confirmada')).toBeTruthy()
+      expect(screen.getByRole('heading', { name: 'Bom dia, equipe' })).toBeTruthy()
+    } else if (status === 'confirmed') {
+      expect(await scheduleCard.findByText('Leitura confirmada')).toBeTruthy()
+      expect(scheduleCard.queryByRole('button', { name: 'Confirmar leitura' })).toBeNull()
+      expect(authMocks.rpc).not.toHaveBeenCalled()
+    } else {
+      expect(scheduleCard.queryByRole('region', { name: 'Confirmação de leitura' })).toBeNull()
+    }
     const card = screen.getByRole('link', { name: 'Escala do Projeto Pertencer' })
     await within(card).findByText('Café de dezembro · 12 de dezembro')
     if (assigned) {
