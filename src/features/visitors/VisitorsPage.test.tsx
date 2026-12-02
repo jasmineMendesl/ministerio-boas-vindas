@@ -1,18 +1,30 @@
 ﻿import { afterEach, describe, expect, it, vi } from 'vitest'
 import { beforeEach } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { churchDate } from '../../lib/church-date'
 
 const visitorAuth = vi.hoisted(() => ({ email: 'equipe@example.org', role: 'team' as 'team' | 'admin' }))
 const giftSupabase = vi.hoisted(() => {
-  const query: Record<string, any> = {}
-  const state: { rows: unknown[] } = { rows: [] }
-  query.select = vi.fn(() => query)
-  query.order = vi.fn(() => query)
-  query.insert = vi.fn(async () => ({ error: null }))
-  query.delete = vi.fn(() => query)
-  query.eq = vi.fn(async () => { state.rows = []; return { error: null } })
-  query.then = (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) => Promise.resolve({ data: state.rows, error: null }).then(resolve, reject)
-  return { from: vi.fn(() => query), query, state }
+  const tables: Record<string, unknown[]> = {}
+  const insert = vi.fn(async () => ({ error: null }))
+  const upsert = vi.fn(async (note: { person_id: string; note: string }) => {
+    tables.visitor_staff_notes = [note]
+    return { error: null }
+  })
+  const deleteReport = vi.fn(async (_column: string, _id: string) => {
+    tables.visitor_service_gift_reports = []
+    return { error: null }
+  })
+  const from = (table: string) => {
+    const query = {
+      select: () => query, order: () => query, in: () => query, insert, upsert,
+      delete: () => ({ eq: deleteReport }),
+      then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: tables[table] ?? [], error: null }).then(resolve),
+    }
+    return query
+  }
+  return { from, rpc: vi.fn(), insert, upsert, deleteReport, tables }
 })
 
 vi.mock('../../app/AuthProvider', () => ({ useAuth: () => ({ session: { user: { id: 'auth-team-1', email: visitorAuth.email } }, role: visitorAuth.role, loading: false }) }))
@@ -20,46 +32,56 @@ vi.mock('../../lib/supabase', () => ({ supabase: giftSupabase }))
 
 import { VisitorsPage } from './VisitorsPage'
 
+function showVisitors(tab = '') {
+  return render(<MemoryRouter initialEntries={[`/visitantes${tab}`]}><VisitorsPage /></MemoryRouter>)
+}
+
 describe('Visitors screen', () => {
   afterEach(() => cleanup())
   beforeEach(() => {
     visitorAuth.role = 'team'
-    giftSupabase.state.rows = []
-    giftSupabase.query.insert.mockClear()
-    giftSupabase.query.delete.mockClear()
-    giftSupabase.query.eq.mockClear()
+    giftSupabase.tables.visitor_service_gift_reports = []
+    giftSupabase.tables.visitor_staff_notes = []
+    giftSupabase.tables.visitors = [{
+      id: 'visit-1', person_id: 'person-1', source: 'staff', registered_at: `${churchDate()}T15:00:00Z`,
+      visited_on: churchDate(), contact_consent: true,
+      person: { id: 'person-1', full_name: 'Visitante de Teste', phone_normalized: '+5511999991000' },
+      prayer: { request_text: 'Pedido de oração para a família.' },
+    }]
+    vi.clearAllMocks()
   })
 
-  it('shows visitor demos and the Supabase gift report section', () => {
-    render(<VisitorsPage />)
+  it('loads registered visitors and switches to the gift report tab', async () => {
+    showVisitors()
     expect(screen.getByRole('heading', { name: 'Visitantes' })).toBeTruthy()
-    expect(screen.queryByText('Mimos reportados')).toBeNull()
+    const details = await screen.findAllByRole('button', { name: 'Ver detalhes de Visitante de Teste' })
+    expect(details.length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole('tab', { name: 'Fechamento de mimos' }))
     expect(screen.getByRole('heading', { name: 'Fechamento de mimos por culto' })).toBeTruthy()
-    expect(screen.getAllByText(/Demonstra/).length).toBeGreaterThan(0)
+    expect(screen.getByText('Nenhum fechamento registrado.')).toBeTruthy()
     expect(screen.queryByText(/Material de recepção e acolhimento|Instruções para Voluntários|Baixar PDF/)).toBeNull()
     expect(screen.queryByRole('button', { name: /Excluir fechamento/ })).toBeNull()
   })
 
-  it('shows the fictional prayer request in visitor details', () => {
-    render(<VisitorsPage />)
-    fireEvent.change(screen.getByLabelText(/Filtrar m/), { target: { value: '0' } })
-    fireEvent.change(screen.getByLabelText(/Filtrar ano/), { target: { value: '0' } })
-    fireEvent.click(screen.getByRole('button', { name: /Ver detalhes de Visitante Demonstra.*03/ }))
-    expect(screen.getByRole('dialog').textContent).toContain('Pedido fict')
-    expect(screen.getByRole('dialog').textContent).not.toContain('Marca-página / Kit')
-    expect(screen.getByRole('dialog').textContent).not.toContain('Entregue em')
+  it('shows the saved prayer request in visitor details', async () => {
+    showVisitors()
+    const [details] = await screen.findAllByRole('button', { name: 'Ver detalhes de Visitante de Teste' })
+    fireEvent.click(details)
+    expect(within(screen.getByRole('dialog')).getByText('Pedido de oração para a família.')).toBeTruthy()
   })
 
   it('saves the service date, slot, gift count and authenticated leader id to Supabase', async () => {
-    render(<VisitorsPage />)
+    showVisitors('?tab=gifts')
+    await screen.findByText('Nenhum fechamento registrado.')
     fireEvent.click(screen.getByRole('button', { name: /Registrar fechamento/ }))
     fireEvent.change(screen.getByLabelText(/Quantidade de mimos/), { target: { value: '6' } })
+    fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('Culto'), { target: { value: 'Domingo às 18h' } })
     fireEvent.click(screen.getByRole('button', { name: /Revisar fechamento/ }))
     expect(screen.getByRole('dialog', { name: /Confirme os dados do fechamento/ })).toBeTruthy()
-    expect(giftSupabase.query.insert).not.toHaveBeenCalled()
+    expect(giftSupabase.insert).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: /Confirmar e salvar/ }))
     await screen.findByText(/registrado no Supabase/)
-    expect(giftSupabase.query.insert).toHaveBeenCalledWith(expect.objectContaining({
+    expect(giftSupabase.insert).toHaveBeenCalledWith(expect.objectContaining({
       service_date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
       service_label: 'Domingo às 18h',
       gifts_delivered: 6,
@@ -69,43 +91,41 @@ describe('Visitors screen', () => {
 
   it('allows admins to delete a gift report only after confirmation', async () => {
     visitorAuth.role = 'admin'
-    giftSupabase.state.rows = [{
+    giftSupabase.tables.visitor_service_gift_reports = [{
       id: 'report-1', service_date: '2026-11-01', service_label: 'Domingo às 18h', gifts_delivered: 6,
       responsible_user_id: 'auth-team-1', responsible_profile: { display_name: 'Líder de exemplo' },
     }]
-    render(<VisitorsPage />)
+    showVisitors('?tab=gifts')
     expect(await screen.findByText('Líder de exemplo')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /Excluir fechamento de/ }))
     expect(screen.getByRole('alertdialog', { name: /Excluir fechamento/ })).toBeTruthy()
-    expect(giftSupabase.query.delete).not.toHaveBeenCalled()
+    expect(giftSupabase.deleteReport).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Excluir fechamento' }))
     await screen.findByText('Fechamento excluído.')
-    expect(giftSupabase.query.delete).toHaveBeenCalledOnce()
-    expect(giftSupabase.query.eq).toHaveBeenCalledWith('id', 'report-1')
+    expect(giftSupabase.deleteReport).toHaveBeenCalledOnce()
+    expect(giftSupabase.deleteReport).toHaveBeenCalledWith('id', 'report-1')
+    expect(screen.getByText('Nenhum fechamento registrado.')).toBeTruthy()
   })
 
-  it('keeps local visitor annotations and first visit gift actions working', async () => {
-    render(<VisitorsPage />)
-    fireEvent.change(screen.getByLabelText(/Filtrar m/), { target: { value: '0' } })
-    fireEvent.change(screen.getByLabelText(/Filtrar ano/), { target: { value: '0' } })
-    fireEvent.click(screen.getByRole('button', { name: /Ver detalhes de Visitante Demonstra.*03/ }))
-    expect(screen.queryByRole('button', { name: /Registrar entrega de marca-p/ })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /Fechar detalhes/ }))
+  it('saves team notes and registers visitors through Supabase', async () => {
+    showVisitors()
+    const [addNote] = await screen.findAllByRole('button', { name: /Adicionar informa.*Visitante de Teste/ })
+    fireEvent.click(addNote)
+    const noteDialog = within(screen.getByRole('dialog'))
+    fireEvent.change(noteDialog.getByRole('textbox'), { target: { value: 'Receber na entrada principal.' } })
+    fireEvent.click(noteDialog.getByRole('button', { name: 'Salvar informação' }))
+    expect(await screen.findByText('Informação interna salva no Supabase.')).toBeTruthy()
+    expect(giftSupabase.upsert).toHaveBeenCalledWith({ person_id: 'person-1', note: 'Receber na entrada principal.', updated_by: 'auth-team-1' }, { onConflict: 'person_id' })
 
-    fireEvent.click(screen.getByRole('button', { name: /Adicionar informa.*Visitante Exemplo 02/ }))
-    fireEvent.change(screen.getByLabelText(/Informa.*equipe/), { target: { value: 'Receive at main entrance.' } })
-    fireEvent.click(screen.getByRole('button', { name: /Salvar informa/ }))
-    expect(await screen.findByText(/interna salva apenas/)).toBeTruthy()
-
+    giftSupabase.rpc.mockResolvedValue({ error: null })
     fireEvent.click(screen.getByRole('button', { name: /Cadastrar Visitante/ }))
-    fireEvent.change(screen.getByLabelText(/Nome completo/), { target: { value: 'Visitante de Teste 01' } })
-    fireEvent.change(screen.getByLabelText(/Telefone/), { target: { value: '(11) 99999-1000' } })
-    fireEvent.click(screen.getByRole('button', { name: /Cadastrar$/ }))
-    await screen.findByText('Visitante de Teste 01')
-    fireEvent.click(screen.getByRole('button', { name: /Ver detalhes de Visitante de Teste 01/ }))
-    fireEvent.click(screen.getByRole('button', { name: /Registrar entrega de marca-p/ }))
-    await waitFor(() => expect(screen.getByText(/Entrega do marca-p/)).toBeTruthy())
-    expect(screen.getByRole('dialog').textContent).not.toContain('Entregue em')
-    expect(screen.queryByRole('button', { name: /Registrar entrega de marca-p/ })).toBeNull()
+    const registration = within(screen.getByRole('dialog'))
+    fireEvent.change(registration.getByLabelText(/Nome completo/), { target: { value: 'Nova Visitante' } })
+    fireEvent.change(registration.getByLabelText(/Telefone/), { target: { value: '(11) 99999-1234' } })
+    fireEvent.click(registration.getByRole('button', { name: 'Concluir' }))
+    await screen.findByText(/Cadastro e visita registrados no Supabase/)
+    expect(giftSupabase.rpc).toHaveBeenCalledWith('register_staff_visitor_details', expect.objectContaining({
+      p_full_name: 'Nova Visitante', p_phone_normalized: '+5511999991234', p_visited_on: churchDate(), p_contact_consent: false,
+    }))
   })
 })

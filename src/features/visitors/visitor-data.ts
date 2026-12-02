@@ -140,8 +140,9 @@ export function visitorHasVisitInPeriod(person: VisitorPerson, month: number, ye
 }
 
 export function filterVisitors(people: VisitorPerson[], query: string, month: number, year: number, serviceLabel?: string, serviceDay: ServiceDayFilter = 'all'): VisitorPerson[] {
-  const normalizedQuery = query.trim().toLocaleLowerCase('pt-BR')
-  const digits = query.replace(/\D/g, '')
+  const normalizeSearch = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').trim().toLocaleLowerCase('pt-BR')
+  const normalizedQuery = normalizeSearch(query)
+  const digits = /\p{L}/u.test(normalizedQuery) ? '' : normalizedQuery.replace(/\D/g, '')
 
   return people.filter(person => {
     const hasMatchingVisit = person.visits.some(({ registeredAt, visitedOn, serviceLabel: visitService }) => {
@@ -153,7 +154,7 @@ export function filterVisitors(people: VisitorPerson[], query: string, month: nu
     })
     if (!hasMatchingVisit) return false
     if (!normalizedQuery) return true
-    return person.fullName.toLocaleLowerCase('pt-BR').includes(normalizedQuery)
+    return normalizeSearch(person.fullName).includes(normalizedQuery)
       || (digits.length > 0 && person.phoneNormalized.replace(/\D/g, '').includes(digits))
   })
 }

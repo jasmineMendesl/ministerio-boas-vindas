@@ -10,10 +10,10 @@ vi.mock('../../lib/supabase', () => ({ supabase: db }))
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.resetAllMocks(); db.role = 'team' })
 
-function showFollowUp(templates = new Map<number, string>()) {
+function showFollowUp(templates = new Map<number, string>(), path = '/visitantes') {
   const makeRow = (id: string, name: string, stage: number, status: string, next: string | null, phone = '+5511999991234') => ({
     person_id: id, current_step: stage, status, last_contact_at: stage > 1 ? '2026-11-22T14:00:00Z' : null,
-    next_contact_at: next, version: 1, person: { full_name: name, phone_normalized: phone },
+    next_contact_at: next, contact_released: false, version: 1, person: { full_name: name, phone_normalized: phone },
     visit: { visited_on: '2026-11-22', registered_at: '2026-11-22T13:00:00Z' },
   })
   const rows = [
@@ -51,10 +51,14 @@ function showFollowUp(templates = new Map<number, string>()) {
     }
     const row = rows.find(candidate => candidate.person_id === args.p_person_id)!
     if (args.p_version !== row.version) return { error: { code: 'P0409' } }
+    if (args.p_action === 'preview_contact') return { data: { ...row, ...row.person }, error: null }
     row.version++
     if (name === 'move_visitor_follow_up' && args.p_step) {
       row.current_step = args.p_step
+    } else if (args.p_action === 'release') {
+      row.contact_released = true
     } else if (args.p_action === 'contact') {
+      row.contact_released = false
       row.current_step++
       row.last_contact_at = '2026-11-22T14:00:00Z'
       row.next_contact_at = '2099-12-12T12:00:00Z'
@@ -68,8 +72,9 @@ function showFollowUp(templates = new Map<number, string>()) {
     }
     return { data: { ...row, ...row.person }, error: null }
   })
-  render(<MemoryRouter initialEntries={['/visitantes']}><VisitorsPage /></MemoryRouter>)
-  fireEvent.click(screen.getByRole('tab', { name: 'Acompanhamento' }))
+  render(<MemoryRouter initialEntries={[path]}><VisitorsPage /></MemoryRouter>)
+  const followUp = screen.getByRole('tab', { name: 'Acompanhamento' })
+  if (followUp.getAttribute('aria-selected') !== 'true') fireEvent.click(followUp)
   return screen.findByRole('heading', { name: 'Júlia & Ana' })
 }
 
@@ -80,14 +85,19 @@ it('mostra as seis etapas, prazos, indicadores e filtros na terceira aba de Visi
   expect(screen.getByRole('tab', { name: 'Visitantes cadastrados' })).toBeTruthy()
   for (let step = 1; step <= 6; step++) expect(screen.getByRole('region', { name: `Etapa ${step}` })).toBeTruthy()
   const first = within(screen.getByRole('region', { name: 'Etapa 1' }))
+  expect(first.getByText('(11) 99999-1234')).toBeTruthy()
+  expect(first.getByRole('button', { name: 'Abrir WhatsApp de Júlia & Ana, etapa 1' }).textContent).toBe('Enviar')
+  fireEvent.click(first.getByText('Mais ações'))
   expect(first.getByText('Visita em 22/11/2026')).toBeTruthy()
   expect(first.getByText('Disponível agora')).toBeTruthy()
   expect(screen.getByRole<HTMLButtonElement>('button', { name: /WhatsApp de Pessoa Futura/ }).disabled).toBe(true)
+  expect(screen.queryByText('Liberar contato no WhatsApp')).toBeNull()
   expect(screen.queryByText('Pessoa Interrompida')).toBeNull()
-  expect(screen.getByText('Visitantes em acompanhamento').nextElementSibling?.textContent).toBe('2')
-  expect(screen.getByText('Visitantes com contato pendente').nextElementSibling?.textContent).toBe('1')
+  expect(screen.getByText('Em acompanhamento').closest('dt')?.nextElementSibling?.textContent).toBe('2')
+  expect(screen.getByText('Pendentes hoje').closest('dt')?.nextElementSibling?.textContent).toBe('1')
 
   const search = screen.getByRole('searchbox', { name: 'Buscar por nome ou telefone' })
+  expect(screen.queryByRole('combobox', { name: 'Situação' })).toBeNull()
   fireEvent.change(search, { target: { value: 'julia' } })
   expect(screen.getByText('Júlia & Ana')).toBeTruthy()
   expect(screen.queryByText('Pessoa Futura')).toBeNull()
@@ -96,9 +106,18 @@ it('mostra as seis etapas, prazos, indicadores e filtros na terceira aba de Visi
   expect(screen.getByText('Pessoa Futura')).toBeTruthy()
   expect(screen.queryByRole('region', { name: 'Etapa 1' })).toBeNull()
   fireEvent.change(search, { target: { value: '' } })
-  fireEvent.change(screen.getByLabelText('Situação'), { target: { value: 'completed' } })
-  expect(screen.getByText('Pessoa Concluída')).toBeTruthy()
-  expect(screen.queryByRole('button', { name: /Abrir WhatsApp/ })).toBeNull()
+  fireEvent.click(screen.getByText('Ver concluídos'))
+  const completed = within(screen.getByRole('region', { name: 'Acompanhamentos concluídos' }))
+  expect(completed.getByText('Pessoa Concluída')).toBeTruthy()
+  expect(completed.queryByRole('button', { name: /Abrir WhatsApp/ })).toBeNull()
+  expect(screen.getByRole('region', { name: 'Etapa 4' })).toBeTruthy()
+})
+
+it('abre o acompanhamento na etapa indicada no endereço', async () => {
+  await showFollowUp(undefined, '/visitantes?tab=follow-up&stage=1')
+  expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Etapa' }).value).toBe('1')
+  expect(screen.getByRole('region', { name: 'Etapa 1' })).toBeTruthy()
+  expect(screen.queryByRole('region', { name: 'Etapa 4' })).toBeNull()
 })
 
 it('mantém a etapa com pop-up bloqueado e registra uma única ação ao abrir o WhatsApp', async () => {
@@ -136,7 +155,10 @@ it('inclui o nome do visitante na saudação de todas as mensagens do WhatsApp',
 it('salva o texto por etapa e usa o modelo atualizado ao abrir o WhatsApp', async () => {
   db.role = 'admin'
   await showFollowUp(new Map([[2, 'Mensagem já salva na etapa 2.']]))
-  fireEvent.click(screen.getByRole('button', { name: 'Editar mensagens' }))
+  const editMessages = screen.getByRole('button', { name: 'Editar mensagens' })
+  const lastStage = screen.getByRole('region', { name: 'Etapa 6' })
+  expect(lastStage.compareDocumentPosition(editMessages) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  fireEvent.click(editMessages)
   const editor = within(screen.getByRole('region', { name: 'Editor de mensagens de acompanhamento' }))
   const step = await editor.findByRole('combobox', { name: 'Mensagem da etapa' })
   const body = editor.getByRole<HTMLTextAreaElement>('textbox', { name: 'Texto da mensagem' })
@@ -161,6 +183,32 @@ it('salva o texto por etapa e usa o modelo atualizado ao abrir o WhatsApp', asyn
   await screen.findByText('Conversa aberta. Revise e envie a mensagem no WhatsApp.')
   expect(new URL(replace.mock.calls[0][0]).searchParams.get('text'))
     .toBe('Oi, Júlia & Ana! Tudo bem? Queremos te convidar para o próximo culto!')
+})
+
+it('libera antecipadamente o WhatsApp para administrador e avança após confirmar o envio', async () => {
+  db.role = 'admin'
+  await showFollowUp()
+  const replace = vi.fn()
+  const open = vi.spyOn(window, 'open').mockReturnValue({ closed: false, location: { replace } } as unknown as Window)
+  const fourth = within(screen.getByRole('region', { name: 'Etapa 4' }))
+  const whatsapp = fourth.getByRole<HTMLButtonElement>('button', { name: /Abrir WhatsApp de Pessoa Futura/ })
+  expect(whatsapp.disabled).toBe(true)
+  fireEvent.click(fourth.getByText('Mais ações'))
+  fireEvent.click(fourth.getByRole('button', { name: 'Liberar contato no WhatsApp' }))
+  await fourth.findByText('Contato liberado')
+  expect(db.rpc).toHaveBeenCalledExactlyOnceWith('manage_visitor_follow_up', { p_person_id: 'later', p_version: 1, p_action: 'release' })
+  expect(open).not.toHaveBeenCalled()
+  expect(whatsapp.disabled).toBe(false)
+  fireEvent.click(whatsapp)
+  const confirm = await fourth.findByRole('button', { name: 'Confirmar envio' })
+  expect(db.rpc).toHaveBeenLastCalledWith('manage_visitor_follow_up', { p_person_id: 'later', p_version: 2, p_action: 'preview_contact' })
+  expect(new URL(replace.mock.calls[0][0]).searchParams.get('text')).toContain('Oi, Pessoa Futura! Tudo bem? Queremos convidar')
+  fireEvent.click(confirm)
+  await screen.findByText('Envio registrado.')
+  expect(db.rpc).toHaveBeenLastCalledWith('manage_visitor_follow_up', { p_person_id: 'later', p_version: 2, p_action: 'contact' })
+  const fifth = within(screen.getByRole('region', { name: 'Etapa 5' }))
+  expect(fifth.getByRole<HTMLButtonElement>('button', { name: /Abrir WhatsApp de Pessoa Futura/ }).disabled).toBe(true)
+  expect(fifth.queryByRole('button', { name: 'Confirmar envio' })).toBeNull()
 })
 
 it('move por arraste ou pelo seletor e preserva o próximo contato', async () => {

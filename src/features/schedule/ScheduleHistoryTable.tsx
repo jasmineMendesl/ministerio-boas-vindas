@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CalendarDays, Check, ChevronLeft, ChevronRight, Download, MessageSquareText, Trash2, UsersRound } from 'lucide-react'
+import { Check, Download, MessageSquareText, Trash2, UsersRound } from 'lucide-react'
+import { MonthNavigator } from '../../components/MonthNavigator'
 import { additionalScheduleObservation, scheduleDressCode } from './schedule-observation'
 import { ScheduleReadingConfirmation } from './ScheduleReadingConfirmation'
 
@@ -35,10 +36,6 @@ const extraRoles: Record<string, string> = {
   confession_prayer: 'Oração de Confissão', reconciliation_word: 'Palavra de reconciliação', closing_prayer: 'Oração Final',
 }
 
-function monthLabel(month: string) {
-  return new Date(`${month}-15T12:00:00`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })
-}
-
 export function ScheduleHistoryTable({ canViewAttendance = false, viewerId, initialScheduleId, schedules, expandedScheduleIds, onToggleSchedule, onDeleteSchedule }: Props) {
   const columns = canViewAttendance
     ? 'grid-cols-[95px_minmax(180px,1.4fr)_minmax(120px,1fr)_120px_75px_115px_160px]'
@@ -68,12 +65,6 @@ export function ScheduleHistoryTable({ canViewAttendance = false, viewerId, init
     ? (monthSchedules.reduce((sum, schedule) => sum + new Set(schedule.assignments.map(item => item.volunteer_profile_id)).size, 0) / monthSchedules.length).toLocaleString('pt-BR', { maximumFractionDigits: 1 })
     : '0'
 
-  function moveMonth(direction: -1 | 1) {
-    const index = months.indexOf(month)
-    const next = index - direction
-    if (next >= 0 && next < months.length) { setMonth(months[next]); setPage(1) }
-  }
-
   function exportMonth() {
     const csvCell = (value: string) => `"${value.replace(/"/g, '""')}"`
     const rows = [
@@ -93,17 +84,14 @@ export function ScheduleHistoryTable({ canViewAttendance = false, viewerId, init
   }
 
   return <section aria-label="Histórico mensal de escalas" className="overflow-hidden rounded-2xl border border-[#E5DDCF] bg-white shadow-[0_3px_12px_rgba(0,0,0,.025)]">
-    <div className="flex flex-col gap-3 border-b border-[#EEE8DC] p-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5">
+    <div className="flex flex-col gap-3 border-b border-[#EEE8DC] p-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:px-5">
+      <MonthNavigator label="Mês do histórico" value={month} options={months}
+        onChange={value => { setMonth(value); setPage(1) }} className="w-full sm:max-w-sm"/>
       <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex min-w-0 max-w-full items-center overflow-hidden rounded-full border border-[#E5DDCF] bg-[#FBF9F4]">
-          <button type="button" aria-label="Mês anterior" onClick={() => moveMonth(-1)} disabled={!months.length || months.indexOf(month) >= months.length - 1} className="grid size-9 shrink-0 place-items-center text-[#7B571F] disabled:opacity-35"><ChevronLeft size={16}/></button>
-          <label className="inline-flex min-w-0 flex-1 items-center gap-2 px-1 text-sm font-semibold capitalize text-[#34322E]"><CalendarDays size={14} className="text-[#8A6729]"/><select aria-label="Mês do histórico" value={month} onChange={event => { setMonth(event.target.value); setPage(1) }} className="max-w-48 appearance-none bg-transparent py-2 pr-1 capitalize outline-none">{months.map(value => <option key={value} value={value}>{monthLabel(value)}</option>)}</select></label>
-          <button type="button" aria-label="Próximo mês" onClick={() => moveMonth(1)} disabled={!months.length || months.indexOf(month) <= 0} className="grid size-9 place-items-center text-[#7B571F] disabled:opacity-35"><ChevronRight size={16}/></button>
-        </div>
         <label className="sr-only" htmlFor="history-service-filter">Cultos do mês</label>
         <select id="history-service-filter" aria-label="Filtrar culto do histórico" value={serviceFilter} onChange={event => { setServiceFilter(event.target.value); setPage(1) }} className="h-9 min-w-0 w-full rounded-full border border-[#E5DDCF] bg-[#FBF9F4] px-3 text-sm text-[#34322E] sm:w-auto"><option value="all">Todo o mês ({monthSchedules.length} cultos)</option>{[...new Set(monthSchedules.map(schedule => schedule.service_label))].map(service => <option key={service} value={service}>{service}</option>)}</select>
+        <button type="button" onClick={exportMonth} disabled={!filtered.length} className="inline-flex h-9 items-center justify-center gap-2 self-start rounded-full border border-[#E5DDCF] bg-[#FBF9F4] px-3 text-sm font-medium text-[#6B4F1D] disabled:opacity-45 sm:self-auto"><Download size={14}/>Exportar mês</button>
       </div>
-      <button type="button" onClick={exportMonth} disabled={!filtered.length} className="inline-flex h-9 items-center justify-center gap-2 self-start rounded-full border border-[#E5DDCF] bg-[#FBF9F4] px-3 text-sm font-medium text-[#6B4F1D] disabled:opacity-45 sm:self-auto"><Download size={14}/>Exportar mês</button>
     </div>
 
     <div className="mx-4 my-3 grid gap-2 rounded-xl border border-[#EEE8DC] bg-[#FFFEFC] p-3 text-xs sm:mx-5 sm:grid-cols-3 sm:items-center sm:px-4">
@@ -113,7 +101,7 @@ export function ScheduleHistoryTable({ canViewAttendance = false, viewerId, init
     </div>
 
     <div className="overflow-x-auto px-4 sm:px-5"><div className="min-w-[760px]">
-      <div className={`grid ${columns} gap-3 border-y border-[#EEE8DC] py-3 text-[11px] font-medium uppercase tracking-wide text-[#81796D]`}><span>Data</span><span>Culto &amp; horário</span><span>Líder &amp; apoio</span><span>Equipe / total</span>{canViewAttendance && <span>Faltas</span>}<span>Visitantes</span><span className="text-right">Ações</span></div>
+      <div className={`grid ${columns} gap-3 border-y border-[#EEE8DC] py-3 text-xs font-medium uppercase sm:text-[11px] tracking-wide text-[#81796D]`}><span>Data</span><span>Culto &amp; horário</span><span>Líder &amp; apoio</span><span>Equipe / total</span>{canViewAttendance && <span>Faltas</span>}<span>Visitantes</span><span className="text-right">Ações</span></div>
       {pageSchedules.map(schedule => {
         const volunteers = new Map(schedule.assignments.map(item => [item.volunteer_profile_id, item.volunteer?.display_name ?? 'Voluntário']))
         const volunteerCount = volunteers.size

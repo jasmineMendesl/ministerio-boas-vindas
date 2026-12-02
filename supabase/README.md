@@ -14,9 +14,13 @@ A migration `202611050002_visitor_service_details.sql` adiciona a data do culto 
 
 A migration `202612010002_disable_public_visitor_registration.sql` desativa os pontos de acesso usados pela antiga Edge Function `public-visitor-register`. O cadastro passa pela RPC `register_staff_visitor_details` da equipe autenticada. Os registros históricos permanecem disponíveis.
 
-A migration `202612010005_visitor_follow_up.sql` cria o acompanhamento por pessoa e o histórico de acionamentos. A visita mais recente precisa autorizar contato. A migration `202612010007_visitor_follow_up_due_dates.sql` agenda a primeira mensagem para o dia seguinte ao cadastro, a segunda e a terceira para 3 e 7 dias após a primeira visita, e cada uma das três últimas para 7 dias após o acionamento da etapa anterior. Os prazos seguem o calendário de São Paulo. Os textos das seis mensagens ficam em `src/features/visitors/visitor-follow-up-config.ts`.
+A migration `202612010005_visitor_follow_up.sql` cria o acompanhamento por pessoa e o histórico de acionamentos. A visita mais recente precisa autorizar contato. Com as migrations `202612010007_visitor_follow_up_due_dates.sql` e `202612010009_first_follow_up_after_visit.sql`, as três primeiras mensagens são agendadas para 1, 3 e 7 dias após a primeira visita. Cada uma das três últimas fica para 7 dias após o acionamento da etapa anterior. Os prazos seguem o calendário de São Paulo. Os textos padrão ficam em `src/features/visitors/visitor-follow-up-config.ts`.
 
 A migration `202612010008_visitor_follow_up_messages.sql` guarda os textos personalizados por etapa. Administradores editam os textos em **Visitantes → Acompanhamento → Editar mensagens**. A equipe usa o texto salvo ou o modelo padrão, com a saudação que inclui o nome do visitante.
+
+A migration `202612010010_release_visitor_follow_up_contact.sql` permite que administradores antecipem a etapa atual pelo menu **Mais ações → Liberar contato no WhatsApp**. Para um contato antecipado, o administrador envia a mensagem no WhatsApp e usa **Confirmar envio** no card para avançar. Os intervalos semanais passam a contar a partir da data dessa confirmação.
+
+A migration `202612010011_pertencer_schedule_reading.sql` permite confirmar a leitura por edição do Projeto Pertencer e acrescenta um horário editável para o café. No Dashboard, edições sem horário cadastrado aparecem com **Horário a definir**.
 
 As migrations ficam aqui em ordem cronológica (`YYYYMMDDHHMMSS_descricao.sql`). A migration inicial verifica se os nomes planejados já existem e aborta em caso de colisão; ela não apaga nem altera tabelas existentes.
 

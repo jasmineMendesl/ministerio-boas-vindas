@@ -71,12 +71,14 @@ describe('create a schedule with volunteers', () => {
   it('registra e remove a indisponibilidade sem afetar outras datas', async () => {
     render(<MemoryRouter><SchedulePage /></MemoryRouter>)
     await screen.findByRole('heading', { name: 'Nenhuma escala aberta' })
-    fireEvent.click(screen.getByText('Indisponibilidade de voluntários'))
+    const autoSchedule = within(screen.getByRole('region', { name: 'Sugestão semanal de escala' }))
+    fireEvent.click(autoSchedule.getByText('0 indisponibilidades registradas'))
     const form = within(screen.getByRole('form', { name: 'Registrar indisponibilidade' }))
     fireEvent.change(form.getByLabelText('Voluntário'), { target: { value: 'person-1' } })
     fireEvent.change(form.getByLabelText('Data da indisponibilidade'), { target: { value: '2099-12-12' } })
     fireEvent.click(form.getByRole('button', { name: 'Registrar indisponibilidade' }))
     await screen.findByText('Indisponibilidade registrada.')
+    expect(autoSchedule.getByText('1 indisponibilidade registrada')).toBeTruthy()
     expect(unavailability).toEqual([{ volunteer_profile_id: 'person-1', unavailable_on: '2099-12-12' }])
 
     function openPortaria(date: string) {
@@ -109,12 +111,16 @@ describe('create a schedule with volunteers', () => {
     await screen.findByText('Revise a escala. Indisponíveis neste dia: Jasmine.')
     expect(screen.getByText('1 voluntário escalado')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Gerar sugestão' }))
     const suggestion = within(screen.getByRole('region', { name: 'Sugestão semanal de escala' }))
-    expect(suggestion.getByText(/6 pessoas sugeridas/)).toBeTruthy()
-    expect(suggestion.queryByText('Jasmine')).toBeNull()
-    expect(suggestion.queryByText('Pedro Caio')).toBeNull()
-    for (const name of [nagelica, 'Gerson', mikaely, johnnatan]) expect(suggestion.getByText(name)).toBeTruthy()
+    expect(suggestion.getByText('3 indisponibilidades registradas')).toBeTruthy()
+    expect(suggestion.getByRole('combobox', { name: 'Semana da sugestão' })).toBeTruthy()
+    fireEvent.click(suggestion.getByRole('button', { name: 'Auto-Escalar' }))
+    const result = within(suggestion.getByRole('status'))
+    expect(result.getByText(/6 pessoas sugeridas/)).toBeTruthy()
+    expect(result.queryByText('Jasmine')).toBeNull()
+    expect(result.queryByText('Pedro Caio')).toBeNull()
+    for (const name of [nagelica, 'Gerson', mikaely, johnnatan]) expect(result.getByText(name)).toBeTruthy()
+    expect(mocks.rpc).not.toHaveBeenCalled()
   })
 
   it('filters assignments in the same week only when selecting volunteers for a normal service', async () => {

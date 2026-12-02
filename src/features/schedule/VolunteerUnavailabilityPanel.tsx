@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { CalendarX, ChevronDown, Plus, X } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 
@@ -12,15 +12,19 @@ type Props = {
   loadError: boolean
   onSaved: (entry: VolunteerUnavailability) => void
   onRemoved: (entry: VolunteerUnavailability) => void
+  children?: ReactNode
 }
 
-export function VolunteerUnavailabilityPanel({ volunteers, entries, today, loading, loadError, onSaved, onRemoved }: Props) {
+export function VolunteerUnavailabilityPanel({ volunteers, entries, today, loading, loadError, onSaved, onRemoved, children }: Props) {
   const [volunteerId, setVolunteerId] = useState('')
   const [date, setDate] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const upcomingEntries = entries.filter(entry => entry.unavailable_on >= today).sort((a, b) => a.unavailable_on.localeCompare(b.unavailable_on))
+  const entryCount = upcomingEntries.length
+  const summary = loading ? 'Carregando indisponibilidades…' : loadError ? 'Consultar indisponibilidades'
+    : `${entryCount} ${entryCount === 1 ? 'indisponibilidade registrada' : 'indisponibilidades registradas'}`
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -52,12 +56,19 @@ export function VolunteerUnavailabilityPanel({ volunteers, entries, today, loadi
     } finally { setSaving(false) }
   }
 
-  return <details className="group rounded-xl border border-[#E5DDCF] bg-white">
-    <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-[#5E4824] [&::-webkit-details-marker]:hidden">
-      <span className="flex items-center gap-2"><CalendarX size={17}/>Indisponibilidade de voluntários{upcomingEntries.length > 0 && <span className="rounded-full bg-[#F0E6D2] px-2 text-xs">{upcomingEntries.length}</span>}</span>
-      <ChevronDown size={16} className="shrink-0 transition-transform group-open:rotate-180"/>
+  return <section aria-label={children ? 'Sugestão semanal de escala' : 'Indisponibilidade de voluntários'} className="rounded-xl border border-[#E5DDCF] bg-white px-3 py-2 sm:px-4">
+    <details className="group">
+    <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 py-1 text-control font-medium text-[#5E4824] [&::-webkit-details-marker]:hidden">
+      <span className="flex min-w-0 items-center gap-1.5">
+        <CalendarX size={15} className="shrink-0" aria-hidden="true"/>
+        <span>{summary}</span>
+        {entryCount > 0 && <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-[#B65308]"/>}
+      </span>
+      {children
+        ? <span aria-hidden="true" className="shrink-0 rounded-full border border-[#EEE5D7] bg-[#F8F4EC] px-2 py-0.5 text-xs text-[#765820]">Auto-Escala</span>
+        : <ChevronDown size={16} className="shrink-0 transition-transform group-open:rotate-180" aria-hidden="true"/>}
     </summary>
-    <div className="space-y-3 border-t border-[#EEE8DC] p-4">
+    <div className="space-y-3 border-t border-[#EEE8DC] py-3">
       <form onSubmit={save} aria-label="Registrar indisponibilidade" className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
         <label className="text-sm font-medium">Voluntário
           <select className="form-input mt-1.5 h-11" required value={volunteerId} onChange={event => setVolunteerId(event.target.value)}>
@@ -85,5 +96,7 @@ export function VolunteerUnavailabilityPanel({ volunteers, entries, today, loadi
           })}
         </ul>)}
     </div>
-  </details>
+    </details>
+    {children}
+  </section>
 }

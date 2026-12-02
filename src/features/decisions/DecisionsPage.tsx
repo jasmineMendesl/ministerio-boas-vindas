@@ -94,7 +94,7 @@ function Metric({ icon: Icon, label, value, helper, tone = 'green' }: { icon: ty
     amber: 'bg-[#F0E6D2] text-[#B08A3E]',
     sage: 'bg-[#F0E6D2] text-[#B08A3E]',
   }
-  return <article className="min-w-0 rounded-2xl border border-[#E5DDCF] bg-white p-3.5 shadow-[0_3px_12px_rgba(0,0,0,.035)] sm:p-4"><div className="flex items-start justify-between gap-2"><p className="min-w-0 text-[13px] font-medium leading-4 text-[#68645C]">{label}</p><span className={`grid size-8 shrink-0 place-items-center rounded-lg ${tones[tone]}`}><Icon size={15}/></span></div><div className="mt-2 flex flex-wrap items-baseline gap-x-2"><p className="text-[27px] font-semibold leading-8 tracking-tight text-[#161616]">{value}</p><p className="text-xs text-[#68645C]">{helper}</p></div></article>
+  return <article className="min-w-0 rounded-2xl border border-[#E5DDCF] bg-white p-3.5 shadow-[0_3px_12px_rgba(0,0,0,.035)] sm:p-4"><div className="flex items-start justify-between gap-2"><p className="min-w-0 text-[13px] font-medium leading-4 text-[#68645C]">{label}</p><span className={`grid size-8 shrink-0 place-items-center rounded-lg ${tones[tone]}`}><Icon size={15}/></span></div><div className="mt-2 flex flex-wrap items-baseline gap-x-2"><p className="text-2xl font-semibold leading-8 sm:text-[27px] tracking-tight text-[#161616]">{value}</p><p className="text-xs text-[#68645C]">{helper}</p></div></article>
 }
 
 function Choice({ value, selected, onSelect, title, subtitle }: { value: string; selected: boolean; onSelect: (value: string) => void; title: string; subtitle?: string }) {

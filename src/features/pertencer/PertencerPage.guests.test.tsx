@@ -26,9 +26,10 @@ function showGuest(role: 'admin' | 'team') {
     }
     return query
   })
-  mocks.rpc.mockImplementation(async (name: string, args: { p_status?: string }) => {
+  mocks.rpc.mockImplementation(async (name: string, args: { p_status?: string; p_attended?: boolean }) => {
     if (name === 'admin_delete_staff_decision') rows.event_invitations = []
     if (name === 'set_pertencer_invitation_status' && args.p_status) invitation.attendance = args.p_status
+    if (name === 'set_pertencer_invitation_attendance' && args.p_attended !== undefined) invitation.attended = args.p_attended
     return { error: null }
   })
   render(<MemoryRouter><PertencerPage /></MemoryRouter>)
@@ -62,19 +63,40 @@ it('exclui a decisão pelo ID da decisão após confirmar e atualiza a lista', a
 it('oculta o botão de exclusão para a equipe sem perfil de administração', async () => {
   await showGuest('team')
   expect(screen.queryByRole('button', { name: /Excluir decisão/ })).toBeNull()
+  expect(screen.getByText('1 convidado listado')).toBeTruthy()
+  expect(screen.getByText('(11) 99999-0000')).toBeTruthy()
+  const search = screen.getByRole('searchbox', { name: 'Buscar por nome ou contato' })
+  fireEvent.change(search, { target: { value: '(11) 99999-0000' } })
+  expect(screen.getByText('Pessoa Teste')).toBeTruthy()
+  fireEvent.change(search, { target: { value: '2222' } })
+  expect(screen.queryByText('Pessoa Teste')).toBeNull()
 })
 
-it('salva o status Arquivado e permite filtrar e reativar o convite', async () => {
+it('registra o check-in pelo controle na lista de convidados', async () => {
+  await showGuest('admin')
+  const checkin = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Check-in de Pessoa Teste' })
+  expect(checkin.selectedOptions[0].text).toBe('Não compareceu')
+  fireEvent.change(checkin, { target: { value: 'true' } })
+  expect(await screen.findByText('Presença da edição atualizada.')).toBeTruthy()
+  expect(mocks.rpc).toHaveBeenCalledWith('set_pertencer_invitation_attendance', { p_invitation_id: 'invite-1', p_attended: true })
+  expect(checkin.selectedOptions[0].text).toBe('Compareceu')
+})
+
+it('mostra convites arquivados apenas no filtro Arquivado e permite reativá-los', async () => {
   await showGuest('admin')
   const status = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'Status do convite de Pessoa Teste' })
   fireEvent.change(status(), { target: { value: 'archived' } })
   const archived = await screen.findByRole('button', { name: 'Arquivado (1)' })
-  expect(status().value).toBe('archived')
+  expect(screen.getByRole('button', { name: 'Todos (0)' }).getAttribute('aria-pressed')).toBe('true')
+  expect(screen.queryByText('Pessoa Teste')).toBeNull()
   expect(mocks.rpc).toHaveBeenCalledWith('set_pertencer_invitation_status', { p_follow_up_id: 'follow-up-1', p_event_id: 'cafe', p_status: 'archived' })
   fireEvent.click(archived)
   expect(screen.getByText('Pessoa Teste')).toBeTruthy()
+  expect(status().value).toBe('archived')
 
   fireEvent.change(status(), { target: { value: 'pending' } })
   await screen.findByRole('button', { name: 'Arquivado (0)' })
   expect(screen.queryByText('Pessoa Teste')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Todos (1)' }))
+  expect(screen.getByText('Pessoa Teste')).toBeTruthy()
 })

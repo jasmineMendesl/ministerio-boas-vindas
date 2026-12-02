@@ -10,7 +10,9 @@ type ExtraSchedule = { id: string; title: string; event_date: string; members_ne
 type Volunteer = { id: string; display_name: string }
 const scheduleFields = 'id,title,event_date,members_needed,event_time,member_ids,special_observation'
 
-export function ExtraSchedulesPanel({ unavailableByDate }: { unavailableByDate?: ReadonlyMap<string, ReadonlySet<string>> }) {
+export function ExtraSchedulesPanel({ unavailableByDate, requestedScheduleId }: {
+  unavailableByDate?: ReadonlyMap<string, ReadonlySet<string>>; requestedScheduleId?: string | null
+}) {
   const { role, session } = useAuth()
   const [schedules, setSchedules] = useState<ExtraSchedule[]>([])
   const [title, setTitle] = useState('')
@@ -45,6 +47,10 @@ export function ExtraSchedulesPanel({ unavailableByDate }: { unavailableByDate?:
     setLoading(false)
   }, [])
   useEffect(() => { void load() }, [load, session?.user.id])
+  useEffect(() => {
+    if (loading || !requestedScheduleId) return
+    document.getElementById(`extra-schedule-${requestedScheduleId}`)?.scrollIntoView?.({ block: 'start' })
+  }, [loading, requestedScheduleId])
 
   async function notify(scheduleId: string) {
     if (!supabase || !isAdmin) return
@@ -146,7 +152,7 @@ export function ExtraSchedulesPanel({ unavailableByDate }: { unavailableByDate?:
       const additionalObservation = additionalScheduleObservation(schedule.special_observation)
       const unavailable = unavailableByDate?.get(schedule.event_date)
       const unavailableMembers = (schedule.member_ids ?? []).filter(id => unavailable?.has(id)).map(id => volunteers.find(person => person.id === id)?.display_name ?? 'Membro indisponível')
-      return <article key={schedule.id} className="space-y-3 rounded-2xl border border-[#E5DDCF] bg-white p-4 sm:p-5">
+      return <article key={schedule.id} id={`extra-schedule-${schedule.id}`} className="scroll-mt-20 space-y-3 rounded-2xl border border-[#E5DDCF] bg-white p-4 sm:p-5">
         <h3 className="break-words font-semibold">{schedule.title}</h3>
         <p className="flex items-center gap-2 text-sm text-[#68645C]"><CalendarDays size={16}/>{new Date(`${schedule.event_date}T12:00:00`).toLocaleDateString('pt-BR')}</p>
         <p className="text-sm text-[#68645C]">Horário: {schedule.event_time?.slice(0, 5) || 'Não informado'}</p>

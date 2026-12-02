@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Cake, KeyRound, Pencil, UserPlus, UsersRound } from 'lucide-react'
 import { FunctionsHttpError } from '@supabase/supabase-js'
+import { MonthNavigator } from '../../components/MonthNavigator'
 import { PageHeader } from '../../components/PageHeader'
 import { PageTabs } from '../../components/PageTabs'
+import { monthsOfYear } from '../../lib/calendar-month'
 import { churchDate } from '../../lib/church-date'
 import { supabase } from '../../lib/supabase'
 
@@ -259,12 +261,7 @@ export function UsersPage() {
     {tab === 'birthdays' && !loading && !loadError && <section className={`${panelClass} space-y-3`} aria-label="Aniversariantes da equipe">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="flex items-center gap-2 text-lg font-semibold"><Cake size={19} className="text-primary"/>Aniversariantes</h2>
-        <label className="flex w-48 max-w-full items-center gap-2 text-sm font-medium">
-          <span className="shrink-0">Mês</span>
-          <select className="form-input flex-1 capitalize" value={month} onChange={event => setMonth(event.target.value)}>
-            {months.map((name, index) => <option key={name} value={String(index + 1).padStart(2, '0')}>{name}</option>)}
-          </select>
-        </label>
+        <MonthNavigator label="Mês" value={month} options={monthsOfYear} onChange={setMonth} className="w-full sm:max-w-xs"/>
       </div>
       {birthdays.length ? <ul className="divide-y divide-border">{birthdays.map(member => <li key={member.id} className="flex items-center gap-3 py-3 text-sm"><span className="rounded-lg bg-[#F0E6D2] px-3 py-1.5 font-semibold tabular-nums text-[#6B4F1D]">{formatBirthday(member.birth_date)}</span><span>{member.display_name}</span></li>)}</ul> : <p className="py-2 text-sm text-muted">Nenhum aniversário cadastrado para este mês.</p>}
     </section>}
