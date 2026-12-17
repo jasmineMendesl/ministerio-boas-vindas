@@ -51,6 +51,18 @@ describe('Visitors screen', () => {
     vi.clearAllMocks()
   })
 
+  it('opens registration outside the animated page even when the list is empty', async () => {
+    giftSupabase.tables.visitors = []
+    const { container } = showVisitors()
+    await screen.findByText(/Nenhum visitante encontrado/)
+    fireEvent.click(screen.getByRole('button', { name: /Cadastrar Visitante/ }))
+    const dialog = screen.getByRole('dialog')
+    expect(container.contains(dialog)).toBe(false)
+    expect(within(dialog).getByRole('button', { name: 'Concluir' })).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
   it('loads registered visitors and switches to the gift report tab', async () => {
     showVisitors()
     expect(screen.getByRole('heading', { name: 'Visitantes' })).toBeTruthy()

@@ -3,14 +3,19 @@ import { groupVolunteerRoles, scheduleNotification } from '../../../supabase/fun
 
 describe('schedule notification messages', () => {
   it('includes the service, time and volunteer role', () => {
-    expect(scheduleNotification({ kind: 'service', name: 'Domingo às 10h', roles: ['portaria'] })).toEqual({
-      title: 'Nova escala publicada', body: 'Você está escalado para Domingo às 10h, na função Portaria. Acesse para ver.',
+    expect(scheduleNotification({ kind: 'service', date: '2026-12-20', name: 'Domingo às 10h', roles: ['portaria'] })).toEqual({
+      title: 'Portaria · 20/12/2026', body: 'Você está escalado no dia 20/12/2026 (Domingo às 10h). Função: Portaria.',
     })
   })
-  it('keeps the assignment message and appends the observation alert', () => {
-    expect(scheduleNotification({ kind: 'service', name: 'Quinta às 19h15', roles: ['leader', 'opening_prayer'], observation: 'Chegar antes' }).body)
-      .toBe('Você está escalado para Quinta às 19h15, na função Líder, Oração inicial. Acesse para ver. Atenção: essa escala tem observação.')
-    expect(scheduleNotification({ kind: 'service', name: 'Domingo às 18h', observation: '  ' }).body).not.toContain('Atenção')
+  it('highlights leadership even when another role comes first', () => {
+    expect(scheduleNotification({ kind: 'service', date: '2026-12-17', name: 'Quinta às 19h15', roles: ['portaria', 'leader', 'opening_prayer'], observation: 'Chegar antes' })).toEqual({
+      title: 'LÍDER · 17/12/2026',
+      body: 'Você está escalado para ser LÍDER no dia 17/12/2026 (Quinta às 19h15). Funções adicionais: Portaria, Oração inicial. Atenção: essa escala tem observação.',
+    })
+  })
+  it('omits empty observations and extra duties for a leader alone', () => {
+    expect(scheduleNotification({ kind: 'service', date: '2026-12-20', name: 'Domingo às 18h', roles: ['leader'], observation: '  ' }).body)
+      .toBe('Você está escalado para ser LÍDER no dia 20/12/2026 (Domingo às 18h).')
   })
   it('uses the extra schedule title and time', () => {
     expect(scheduleNotification({ kind: 'extra', name: 'Encontro especial', time: '17:30:00' })).toEqual({

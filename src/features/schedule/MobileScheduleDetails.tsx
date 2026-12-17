@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
-import { BellRing, CheckCircle2, Clock, Pencil, UsersRound } from 'lucide-react'
+import { BellRing, Pencil, UsersRound } from 'lucide-react'
 import { ScheduleReadingConfirmation } from './ScheduleReadingConfirmation'
-import { scheduleRoleLabels } from './schedule-roles'
+import { groupScheduleTeam, ScheduleTeam } from './ScheduleTeam'
 import { additionalScheduleObservation, scheduleDressCode } from './schedule-observation'
 
 type Props = {
@@ -22,12 +22,7 @@ type Props = {
 }
 
 export function MobileScheduleDetails({ schedule, viewerId, isAdmin, saving, onNotify, onEdit, onPublish }: Props) {
-  const volunteers = [...new Map(schedule.assignments.map(item => [item.volunteer_profile_id, {
-    id: item.volunteer_profile_id,
-    name: item.volunteer?.display_name ?? 'Voluntário',
-  }])).values()]
-  const assignedRoles = new Set(schedule.assignments.map(item => item.ministry_role))
-  const roleOrder = new Set([...scheduleRoleLabels.keys(), ...assignedRoles])
+  const volunteers = groupScheduleTeam(schedule.assignments)
   const leaders = schedule.assignments.filter(item => item.ministry_role === 'leader' && item.volunteer)
     .map(item => item.volunteer?.display_name).join(', ')
   const date = new Date(`${schedule.service_date}T12:00:00`)
@@ -62,27 +57,7 @@ export function MobileScheduleDetails({ schedule, viewerId, isAdmin, saving, onN
         {controls && <section aria-label="Confirmação de leitura" className="space-y-1">{controls}</section>}
       </section>
 
-      {Array.from(roleOrder).filter(role => assignedRoles.has(role)).map(role => <section key={role} className="space-y-2">
-        <h2 className="text-sm font-semibold">{scheduleRoleLabels.get(role) ?? role}</h2>
-        <ul className="space-y-2">
-          {schedule.assignments.filter(item => item.ministry_role === role).map(item => {
-            const name = item.volunteer?.display_name ?? 'Voluntário'
-            const initials = name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toLocaleUpperCase('pt-BR')
-            const confirmed = confirmedIds?.has(item.volunteer_profile_id)
-            const showPending = confirmedIds !== null && (isAdmin || item.volunteer_profile_id === viewerId)
-            return <li key={item.id} className="space-y-2 rounded-xl border border-[#EAE4D9] bg-[#FFFEFC] px-3 py-2.5 shadow-sm">
-              <div className="flex items-center gap-2.5">
-                <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-[#F1E8D4] text-xs font-semibold text-[#765820]">{initials}</span>
-                <span className="min-w-0 break-words text-sm font-medium">{name}</span>
-              </div>
-              {confirmed
-                ? <p className="flex items-center gap-1.5 text-xs text-[#2F6B53]"><CheckCircle2 size={13} aria-hidden="true"/>Confirmado</p>
-                : showPending && <p className="flex items-center gap-1.5 text-xs text-[#765820]"><Clock size={13} aria-hidden="true"/>Leitura pendente</p>}
-            </li>
-          })}
-        </ul>
-      </section>)}
-      {volunteers.length === 0 && <p className="rounded-xl border border-[#E5DDCF] bg-white p-3 text-sm text-[#68645C]">Nenhum voluntário escalado para este culto.</p>}
+      <ScheduleTeam volunteers={volunteers} confirmedIds={confirmedIds} viewerId={viewerId} isAdmin={isAdmin}/>
 
       <details className="rounded-xl border border-[#E5DDCF] bg-[#FFFEFC] px-3 py-2 text-sm">
         <summary className="cursor-pointer font-medium text-[#765820]">Observação desta escala</summary>

@@ -63,7 +63,7 @@ Deno.serve(async (request) => {
 
   const recipients = groupVolunteerRoles((assignments ?? []).map(item => ({ volunteer_profile_id: item.volunteer_profile_id, role: item.ministry_role })))
   const deliveries = await Promise.all([...recipients].map(([profileId, roles]) => sendPushToUsers(client, [profileId], {
-    ...scheduleNotification({ kind: 'service', name: schedule.service_label, roles, observation: schedule.special_observation }),
+    ...scheduleNotification({ kind: 'service', date: schedule.service_date, name: schedule.service_label, roles, observation: schedule.special_observation }),
     url: `./#/escala?schedule=${encodeURIComponent(schedule.id)}`,
     tag: `ministry-schedule-${schedule.id}`,
   })))

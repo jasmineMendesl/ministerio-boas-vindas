@@ -15,8 +15,10 @@ describe('attendance access', () => {
     mocks.from.mockImplementation((table: string) => {
       const rows: Record<string, unknown[]> = {
         ministry_schedules: [{ id: 'schedule-1', service_date: '2099-12-12', service_label: 'Domingo às 10h', published_at: '2026-11-12', special_observation: null }],
-        profiles: [{ id: 'user-1', display_name: 'Voluntário' }],
-        ministry_schedule_assignments: [{ id: 'assignment-1', schedule_id: 'schedule-1', volunteer_profile_id: 'user-1', ministry_role: 'portaria' }],
+        profiles: [{ id: 'user-1', display_name: 'Bruna' }],
+        ministry_schedule_assignments: ['portaria', 'media', 'seat_direction'].map(ministry_role => ({
+          id: ministry_role, schedule_id: 'schedule-1', volunteer_profile_id: 'user-1', ministry_role,
+        })),
         ministry_schedule_attendance: [{ schedule_id: 'schedule-1', volunteer_profile_id: 'user-1', was_absent: true }],
       }
       const query = {
@@ -39,7 +41,11 @@ describe('attendance access', () => {
       expect(mocks.from).not.toHaveBeenCalledWith('ministry_schedule_attendance')
       expect(mocks.from).not.toHaveBeenCalledWith('ministry_schedule_unavailability')
       expect(screen.queryByText('Indisponibilidade de voluntários')).toBeNull()
-      expect(screen.getByText('Portaria')).toBeTruthy()
+      const team = screen.getByRole('list', { name: 'Equipe escalada' })
+      expect(team.children.length).toBe(1)
+      for (const text of ['Bruna', 'Mídia', 'Portaria', 'Direcionamento de assentos']) {
+        expect(team.textContent).toContain(text)
+      }
     }
   })
 

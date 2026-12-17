@@ -1,3 +1,4 @@
+import { groupScheduleTeam, ScheduleTeam } from './ScheduleTeam'
 import { useEffect, useMemo, useState } from 'react'
 import { Check, Download, MessageSquareText, Trash2, UsersRound } from 'lucide-react'
 import { MonthNavigator } from '../../components/MonthNavigator'
@@ -26,14 +27,6 @@ type Props = {
   expandedScheduleIds: string[]
   onToggleSchedule: (scheduleId: string) => void
   onDeleteSchedule?: (scheduleId: string) => void
-}
-
-const mainRoles: Record<string, string> = { portaria: 'Portaria', seat_direction: 'Direcionamento de assentos' }
-const extraRoles: Record<string, string> = {
-  leader: 'Líder', support: 'Apoio', media: 'Mídia', opening_prayer: 'Oração inicial',
-  male_welcoming: 'Acolhimento masculino', female_welcoming: 'Acolhimento feminino',
-  equipment_check: 'Conferência de placas e cavaletes', app_closing: 'Fechamento no aplicativo',
-  confession_prayer: 'Oração de Confissão', reconciliation_word: 'Palavra de reconciliação', closing_prayer: 'Oração Final',
 }
 
 export function ScheduleHistoryTable({ canViewAttendance = false, viewerId, initialScheduleId, schedules, expandedScheduleIds, onToggleSchedule, onDeleteSchedule }: Props) {
@@ -110,7 +103,6 @@ export function ScheduleHistoryTable({ canViewAttendance = false, viewerId, init
         const support = schedule.assignments.find(item => item.ministry_role === 'support')?.volunteer?.display_name
         const expanded = expandedScheduleIds.includes(schedule.id)
         const additionalObservation = additionalScheduleObservation(schedule.special_observation)
-        const assignedRoleKeys = [...new Set(schedule.assignments.map(item => item.ministry_role))]
         return <div key={schedule.id} className="border-b border-[#F1EEE8]">
           <div className={`grid min-h-[66px] ${columns} items-center gap-3 py-2.5 text-sm text-[#34322E]`}>
             <span className="font-medium">{new Date(`${schedule.service_date}T12:00:00`).toLocaleDateString('pt-BR')}</span>
@@ -127,14 +119,7 @@ export function ScheduleHistoryTable({ canViewAttendance = false, viewerId, init
               <p className="mt-2 text-sm leading-6 text-[#4E493F]">{scheduleDressCode}</p>
               {additionalObservation && <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-[#4E493F]">{additionalObservation}</p>}
             </aside>
-            <div className="divide-y divide-[#EEE8DC]">{[
-              { title: 'Funções principais', roles: mainRoles },
-              { title: 'Responsabilidades complementares', roles: extraRoles },
-            ].map(group => {
-              const roleKeys = assignedRoleKeys.filter(key => key in group.roles)
-              if (!roleKeys.length) return null
-              return <section key={group.title}><h3 className="bg-[#F7F2E8] px-4 py-2 text-xs font-semibold uppercase tracking-wide text-[#8A6729]">{group.title}</h3>{roleKeys.map(key => <div key={key} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5"><span className="text-sm font-medium">{group.roles[key]}</span><span className="flex flex-wrap gap-2">{schedule.assignments.filter(item => item.ministry_role === key).map(item => <span key={item.id} className="rounded-full bg-[#F7F2E8] px-3 py-1 text-sm">{item.volunteer?.display_name ?? 'Voluntário'}</span>)}</span></div>)}</section>
-            })}</div>
+            <div className="p-4"><ScheduleTeam volunteers={groupScheduleTeam(schedule.assignments)}/></div>
             {schedule.published_at && viewerId && (canViewAttendance || volunteers.has(viewerId)) && <div className="border-t border-[#EEE8DC] p-4">
               <ScheduleReadingConfirmation scheduleId={schedule.id} kind="service" volunteers={[...volunteers].map(([id, name]) => ({ id, name }))} viewerId={viewerId} isAdmin={canViewAttendance}/>
             </div>}

@@ -80,7 +80,7 @@ it.each([{ assigned: false }, { admin: true, published: false }])('oculta a conf
   expect(mocks.from).not.toHaveBeenCalledWith('ministry_schedule_read_confirmations')
 })
 
-it('abre o detalhe móvel pela lista com a equipe por função, progresso, aviso e edição', async () => {
+it('abre o detalhe móvel pela lista com as funções por pessoa, progresso, aviso e edição', async () => {
   showSchedule({ admin: true, assigned: false, mobile: true, fromList: true })
   mocks.invoke.mockResolvedValue({ data: { configured: true, sent: 2 }, error: null })
   const viewTeam = await screen.findByRole('button', { name: 'Ver equipe de Domingo às 18h' })
@@ -92,9 +92,13 @@ it('abre o detalhe móvel pela lista com a equipe por função, progresso, aviso
   expect(await screen.findByText('1/2 voluntários confirmados')).toBeTruthy()
   expect(screen.getByRole<HTMLProgressElement>('progressbar').value).toBe(1)
   expect(screen.getByText('Líder: Ana')).toBeTruthy()
-  expect(screen.getByRole('heading', { name: 'Portaria' })).toBeTruthy()
+  const team = within(screen.getByRole('list', { name: 'Equipe escalada' }))
+  expect(team.getAllByRole('listitem')).toHaveLength(2)
+  const ana = within(team.getByText('Ana').closest('li')!)
+  expect(ana.getByText('Portaria')).toBeTruthy()
+  expect(ana.getByText('Líder')).toBeTruthy()
   expect(screen.getByText('Confirmado').closest('li')?.textContent).toContain('Bruna')
-  expect(screen.getAllByText('Leitura pendente')).toHaveLength(2)
+  expect(screen.getAllByText('Leitura pendente')).toHaveLength(1)
   expect(mocks.invoke).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: 'Notificar toda a equipe do culto' }))
   expect(await screen.findByText('Aviso enviado para 2 dispositivo(s).')).toBeTruthy()
@@ -131,5 +135,5 @@ it('abre o link de detalhes no celular e mostra ao voluntário só a própria co
   expect(screen.queryByRole('button', { name: 'Notificar toda a equipe do culto' })).toBeNull()
   fireEvent.click(confirm)
   expect(await screen.findByText('Leitura confirmada')).toBeTruthy()
-  expect(screen.getAllByText('Confirmado').map(status => status.closest('li')?.textContent)).toEqual(['AAnaConfirmado', 'AAnaConfirmado'])
+  expect(screen.getByText('Confirmado').closest('li')?.textContent).toContain('Ana')
 })

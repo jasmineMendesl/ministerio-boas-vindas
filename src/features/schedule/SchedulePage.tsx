@@ -1,3 +1,4 @@
+import { groupScheduleTeam, ScheduleTeam } from './ScheduleTeam'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ArrowLeft, CalendarDays, Check, ChevronDown, Info, MessageSquareText, Pencil, Plus, Send, Sparkles, Trash2, UsersRound, X } from 'lucide-react'
@@ -519,7 +520,7 @@ export function SchedulePage() {
             <ScheduleReadingConfirmation scheduleId={schedule.id} kind="service" volunteers={assignedVolunteers.map(([id, name]) => ({ id, name }))} viewerId={session.user.id} isAdmin={isAdmin}/>
           </div>}
           {isEditing && <p className="border-t border-[#EEE8DC] bg-[#FFFDF9] px-4 py-2.5 text-xs leading-5 text-[#68645C] sm:px-5">As alterações são salvas a cada inclusão ou remoção. Ao remover uma função principal, as responsabilidades complementares da pessoa também são removidas.{!schedule.published_at && ' Publique a escala para avisar os voluntários.'}</p>}
-          <div className="divide-y divide-[#EEE8DC]">{[
+          {!isEditing ? <div className="p-4"><ScheduleTeam volunteers={groupScheduleTeam(schedule.assignments)}/></div> : <div className="divide-y divide-[#EEE8DC]">{[
             { title: 'Funções principais', roles: primaryRoles, assignable: true },
             { title: 'Responsabilidades complementares', roles: complementaryRoles, assignable: true },
             { title: 'Funções anteriores', roles: legacyRoles, assignable: false },
@@ -558,7 +559,7 @@ export function SchedulePage() {
                 </div>
               })}
             </section>
-          })}</div>
+          })}</div>}
           {isAdmin && <section aria-label={`Presença e faltas de ${schedule.service_label}`} className="border-t border-[#E5DDCF] bg-[#FBF9F4]">
             <h3 className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-[#8A6729] sm:px-5">Presenças e faltas</h3>
             <div className="hidden grid-cols-[minmax(130px,.8fr)_minmax(180px,1.2fr)_minmax(220px,auto)] gap-3 border-y border-[#EEE8DC] bg-white px-5 py-2 text-xs font-semibold text-[#68645C] sm:grid"><span>Voluntário</span><span>Função</span><span>Presença</span></div>
