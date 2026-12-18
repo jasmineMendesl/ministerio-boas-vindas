@@ -36,7 +36,7 @@ export function ExtraSchedulesPanel({ unavailableByDate, requestedScheduleId }: 
   const unavailableMemberIds = memberIds.filter(id => unavailableOnDate?.has(id) || !volunteers.some(person => person.id === id))
 
   const load = useCallback(async () => {
-    if (!supabase) { setError('Supabase não está configurado.'); setLoading(false); return }
+    if (!supabase) { setError('Serviço indisponível. Avise a administração.'); setLoading(false); return }
     setLoading(true)
     const [result, profiles] = await Promise.all([
       supabase.from('ministry_extra_schedules').select(scheduleFields).order('event_date'),
@@ -58,7 +58,7 @@ export function ExtraSchedulesPanel({ unavailableByDate, requestedScheduleId }: 
     try {
       const { data, error: notifyError } = await supabase.functions.invoke('notify-extra-schedule', { body: { scheduleId } })
       if (notifyError) setNotice('Escala extra salva. Não foi possível enviar a notificação. Use “Notificar equipe” para tentar novamente.')
-      else if (!data?.configured) setNotice('Escala extra salva. As notificações push precisam ser configuradas no Supabase.')
+      else if (!data?.configured) setNotice('Escala extra salva. As notificações ainda não foram configuradas.')
       else if (!data.sent) setNotice('Escala extra salva. Nenhum membro selecionado está com notificações habilitadas.')
       else setNotice(`Escala extra salva e notificação enviada para ${data.sent} dispositivo(s).`)
     } catch {

@@ -2,7 +2,16 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { CalendarX, ChevronDown, Plus, X } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 
-export type VolunteerUnavailability = { volunteer_profile_id: string; unavailable_on: string }
+export type VolunteerUnavailability = { volunteer_profile_id: string; unavailable_on: string; service_label: string }
+
+function servicesOn(date: string) {
+  switch (new Date(`${date}T12:00:00`).getDay()) {
+    case 0: return ['Domingo às 10h', 'Domingo às 18h']
+    case 4: return ['Quinta às 19h15']
+    default: return []
+  }
+}
+
 type Volunteer = { id: string; display_name: string }
 type Props = {
   volunteers: Volunteer[]
@@ -18,6 +27,8 @@ type Props = {
 export function VolunteerUnavailabilityPanel({ volunteers, entries, today, loading, loadError, onSaved, onRemoved, children }: Props) {
   const [volunteerId, setVolunteerId] = useState('')
   const [date, setDate] = useState('')
+  const [service, setService] = useState('')
+  const services = servicesOn(date)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -28,15 +39,21 @@ export function VolunteerUnavailabilityPanel({ volunteers, entries, today, loadi
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!supabase || saving || loading || loadError || !volunteerId || !date || date < today) return
-    const entry = { volunteer_profile_id: volunteerId, unavailable_on: date }
+    if (!supabase || saving || loading || loadError || !volunteerId || !date || date < today || !service) return
+    const entry = { volunteer_profile_id: volunteerId, unavailable_on: date, service_label: service }
+    if (entries.some(item => item.volunteer_profile_id === volunteerId && item.unavailable_on === date &&
+      (item.service_label === service || item.service_label === 'all' || service === 'all'))) {
+      setNotice('')
+      setError('Já existe uma indisponibilidade nesse período. Remova o registro anterior para alterar o horário.')
+      return
+    }
     setSaving(true); setError(''); setNotice('')
     try {
       const { error: saveError } = await supabase.from('ministry_schedule_unavailability')
-        .upsert(entry, { onConflict: 'unavailable_on,volunteer_profile_id', ignoreDuplicates: true })
+        .upsert(entry, { onConflict: 'unavailable_on,volunteer_profile_id,service_label', ignoreDuplicates: true })
       if (saveError) throw saveError
       onSaved(entry)
-      setVolunteerId(''); setDate(''); setNotice('Indisponibilidade registrada.')
+      setVolunteerId(''); setDate(''); setService(''); setNotice('Indisponibilidade registrada.')
     } catch {
       setError('Não foi possível registrar a indisponibilidade. Tente novamente.')
     } finally { setSaving(false) }
@@ -47,7 +64,7 @@ export function VolunteerUnavailabilityPanel({ volunteers, entries, today, loadi
     setSaving(true); setError(''); setNotice('')
     try {
       const { error: removeError } = await supabase.from('ministry_schedule_unavailability').delete()
-        .eq('unavailable_on', entry.unavailable_on).eq('volunteer_profile_id', entry.volunteer_profile_id)
+        .eq('unavailable_on', entry.unavailable_on).eq('volunteer_profile_id', entry.volunteer_profile_id).eq('service_label', entry.service_label)
       if (removeError) throw removeError
       onRemoved(entry)
       setNotice('Indisponibilidade removida.')
@@ -69,7 +86,7 @@ export function VolunteerUnavailabilityPanel({ volunteers, entries, today, loadi
         : <ChevronDown size={16} className="shrink-0 transition-transform group-open:rotate-180" aria-hidden="true"/>}
     </summary>
     <div className="space-y-3 border-t border-[#EEE8DC] py-3">
-      <form onSubmit={save} aria-label="Registrar indisponibilidade" className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+      <form onSubmit={save} aria-label="Registrar indisponibilidade" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
         <label className="text-sm font-medium">Voluntário
           <select className="form-input mt-1.5 h-11" required value={volunteerId} onChange={event => setVolunteerId(event.target.value)}>
             <option value="">Selecione</option>
@@ -77,7 +94,18 @@ export function VolunteerUnavailabilityPanel({ volunteers, entries, today, loadi
           </select>
         </label>
         <label className="text-sm font-medium">Data da indisponibilidade
-          <input className="form-input mt-1.5 h-11" type="date" min={today} required value={date} onChange={event => setDate(event.target.value)}/>
+          <input className="form-input mt-1.5 h-11" type="date" min={today} required value={date} onChange={event => {
+            const next = event.target.value
+            setDate(next)
+            setService(servicesOn(next).length ? '' : 'all')
+          }}/>
+        </label>
+        <label className="text-sm font-medium">Horário do culto
+          <select className="form-input mt-1.5 h-11" required disabled={!date} value={service} onChange={event => setService(event.target.value)}>
+            <option value="" disabled>{date ? 'Selecione o horário' : 'Escolha a data'}</option>
+            {services.map(label => <option key={label} value={label}>{label}</option>)}
+            <option value="all">Dia inteiro</option>
+          </select>
         </label>
         <button type="submit" disabled={saving || loading || loadError} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#8A6729] px-4 text-sm font-semibold text-white disabled:opacity-50"><Plus size={16}/>Registrar indisponibilidade</button>
       </form>
@@ -89,9 +117,10 @@ export function VolunteerUnavailabilityPanel({ volunteers, entries, today, loadi
           {upcomingEntries.map(entry => {
             const name = volunteers.find(volunteer => volunteer.id === entry.volunteer_profile_id)?.display_name ?? 'Voluntário inativo'
             const day = new Date(`${entry.unavailable_on}T12:00:00`).toLocaleDateString('pt-BR')
-            return <li key={`${entry.unavailable_on}-${entry.volunteer_profile_id}`} className="flex items-center justify-between gap-3 px-3 py-1.5 text-sm">
-              <span className="min-w-0 break-words"><strong>{name}</strong> · {day}</span>
-              <button type="button" aria-label={`Remover indisponibilidade de ${name} em ${day}`} disabled={saving} onClick={() => void remove(entry)} className="grid size-10 shrink-0 place-items-center rounded-lg text-[#9B3B32] hover:bg-[#FFF1EF] disabled:opacity-50"><X size={17}/></button>
+            const period = entry.service_label === 'all' ? 'Dia inteiro' : entry.service_label
+            return <li key={`${entry.unavailable_on}-${entry.volunteer_profile_id}-${entry.service_label}`} className="flex items-center justify-between gap-3 px-3 py-1.5 text-sm">
+              <span className="min-w-0 break-words"><strong>{name}</strong> · {day} · {period}</span>
+              <button type="button" aria-label={`Remover indisponibilidade de ${name} em ${day} · ${period}`} disabled={saving} onClick={() => void remove(entry)} className="grid size-10 shrink-0 place-items-center rounded-lg text-[#9B3B32] hover:bg-[#FFF1EF] disabled:opacity-50"><X size={17}/></button>
             </li>
           })}
         </ul>)}

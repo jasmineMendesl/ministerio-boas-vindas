@@ -1,4 +1,4 @@
-﻿import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { beforeEach } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
@@ -51,6 +51,33 @@ describe('Visitors screen', () => {
     vi.clearAllMocks()
   })
 
+  it.each(['', '?tab=follow-up&stage=1'])('oculta o acompanhamento para o time em /visitantes%s', async path => {
+    showVisitors(path)
+    await screen.findAllByRole('button', { name: 'Ver detalhes de Visitante de Teste' })
+    expect(screen.queryByRole('tab', { name: 'Acompanhamento' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Acompanhamento de visitantes' })).toBeNull()
+    expect(screen.getByRole('tab', { name: 'Visitantes cadastrados' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('tab', { name: 'Fechamento de mimos' })).toBeTruthy()
+  })
+
+  it('combina a busca com um único seletor de mês e ano', async () => {
+    showVisitors()
+    const name = 'Ver detalhes de Visitante de Teste'
+    await screen.findAllByRole('button', { name })
+    const period = screen.getByLabelText<HTMLInputElement>('Mês e ano da visita')
+    expect(period.type).toBe('month')
+    expect(period.value).toBe(churchDate().slice(0, 7))
+    expect(screen.queryByLabelText('Filtrar culto')).toBeNull()
+    expect(screen.queryByLabelText('Filtrar origem do cadastro')).toBeNull()
+    const search = screen.getByRole('searchbox')
+    fireEvent.change(search, { target: { value: 'Teste' } })
+    fireEvent.change(period, { target: { value: '2001-04' } })
+    expect(screen.queryByRole('button', { name })).toBeNull()
+    fireEvent.change(period, { target: { value: '' } })
+    expect(screen.getAllByRole('button', { name })).toHaveLength(1)
+    expect(search.getAttribute('value')).toBe('Teste')
+  })
+
   it('opens registration outside the animated page even when the list is empty', async () => {
     giftSupabase.tables.visitors = []
     const { container } = showVisitors()
@@ -92,7 +119,7 @@ describe('Visitors screen', () => {
     expect(screen.getByRole('dialog', { name: /Confirme os dados do fechamento/ })).toBeTruthy()
     expect(giftSupabase.insert).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: /Confirmar e salvar/ }))
-    await screen.findByText(/registrado no Supabase/)
+    await screen.findByText('Fechamento de mimos registrado.')
     expect(giftSupabase.insert).toHaveBeenCalledWith(expect.objectContaining({
       service_date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
       service_label: 'Domingo às 18h',
@@ -126,7 +153,7 @@ describe('Visitors screen', () => {
     const noteDialog = within(screen.getByRole('dialog'))
     fireEvent.change(noteDialog.getByRole('textbox'), { target: { value: 'Receber na entrada principal.' } })
     fireEvent.click(noteDialog.getByRole('button', { name: 'Salvar informação' }))
-    expect(await screen.findByText('Informação interna salva no Supabase.')).toBeTruthy()
+    expect(await screen.findByText('Informação interna salva.')).toBeTruthy()
     expect(giftSupabase.upsert).toHaveBeenCalledWith({ person_id: 'person-1', note: 'Receber na entrada principal.', updated_by: 'auth-team-1' }, { onConflict: 'person_id' })
 
     giftSupabase.rpc.mockResolvedValue({ error: null })
@@ -135,7 +162,7 @@ describe('Visitors screen', () => {
     fireEvent.change(registration.getByLabelText(/Nome completo/), { target: { value: 'Nova Visitante' } })
     fireEvent.change(registration.getByLabelText(/Telefone/), { target: { value: '(11) 99999-1234' } })
     fireEvent.click(registration.getByRole('button', { name: 'Concluir' }))
-    await screen.findByText(/Cadastro e visita registrados no Supabase/)
+    await screen.findByText(/Cadastro e visita registrados/)
     expect(giftSupabase.rpc).toHaveBeenCalledWith('register_staff_visitor_details', expect.objectContaining({
       p_full_name: 'Nova Visitante', p_phone_normalized: '+5511999991234', p_visited_on: churchDate(), p_contact_consent: false,
     }))

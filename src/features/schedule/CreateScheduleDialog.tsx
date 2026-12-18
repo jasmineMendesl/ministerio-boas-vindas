@@ -48,7 +48,7 @@ export function CreateScheduleDialog({ date, service, volunteers, schedules, una
     setValidationError('')
     if (!selectedCount) { setValidationError('Selecione pelo menos um voluntário.'); return }
     if (assignments.some(item => unavailable?.has(item.volunteer_profile_id))) {
-      setValidationError('Remova os voluntários indisponíveis nesta data antes de salvar.'); return
+      setValidationError('Remova os voluntários indisponíveis neste culto antes de salvar.'); return
     }
     onSave(assignments)
   }

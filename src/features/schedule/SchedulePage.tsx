@@ -53,6 +53,14 @@ function describeWeek(weekStart: string, short = false) {
   return `${monday.toLocaleDateString('pt-BR', dateFormat)} a ${sunday.toLocaleDateString('pt-BR', { ...dateFormat, year: 'numeric' })}`
 }
 
+function blockedForService(index: ReadonlyMap<string, ReadonlySet<string>>, date: string, service: string) {
+  return new Set([...(index.get(date) ?? []), ...(index.get(`${date}|${service}`) ?? [])])
+}
+
+function sameBlock(a: VolunteerUnavailability, b: VolunteerUnavailability) {
+  return a.unavailable_on === b.unavailable_on && a.volunteer_profile_id === b.volunteer_profile_id && a.service_label === b.service_label
+}
+
 function createWeeklySuggestion(targetSchedules: Schedule[], allSchedules: Schedule[], activeVolunteers: Volunteer[], unavailableByDate: ReadonlyMap<string, ReadonlySet<string>>): { error: string } | { teams: SuggestedTeam[] } {
   const units: VolunteerUnit[] = []
   const pairedIds = new Set<string>()
@@ -106,7 +114,7 @@ function createWeeklySuggestion(targetSchedules: Schedule[], allSchedules: Sched
   const teams: SuggestedTeam[] = []
   const servedThisWeek = new Map(activeVolunteers.map(person => [person.id, 0]))
   for (const schedule of [...targetSchedules].sort((a, b) => a.service_date.localeCompare(b.service_date) || a.service_label.localeCompare(b.service_label))) {
-    const unavailable = unavailableByDate.get(schedule.service_date)
+    const unavailable = blockedForService(unavailableByDate, schedule.service_date, schedule.service_label)
     type SuggestionOption = { absencePriority: number; workloadCost: number; units: number[] }
     let options: SuggestionOption[] = [{ absencePriority: 0, workloadCost: 0, units: [] }]
     const states: SuggestionOption[][] = Array.from({ length: suggestedTeamSize + 1 }, () => [])
@@ -174,7 +182,7 @@ export function SchedulePage() {
   const [preferredSuggestionWeek, setPreferredSuggestionWeek] = useState('')
   const [weeklySuggestion, setWeeklySuggestion] = useState<{ week: string; teams: SuggestedTeam[] } | null>(null)
   const load = useCallback(async () => {
-    if (!supabase) { setError('Supabase não está configurado.'); setUnavailabilityError(true); setLoading(false); return }
+    if (!supabase) { setError('Serviço indisponível. Avise a administração.'); setUnavailabilityError(true); setLoading(false); return }
     setLoading(true); setError('')
     const [scheduleResult, assignmentResult, profileResult, attendanceResult, visitorReportResult, unavailabilityResult] = await Promise.all([
       supabase.from('ministry_schedules').select('id,service_date,service_label,published_at,special_observation').order('service_date', { ascending: true }),
@@ -182,12 +190,12 @@ export function SchedulePage() {
       supabase.from('profiles').select('id,display_name').eq('active', true).order('display_name'),
       isAdmin ? supabase.from('ministry_schedule_attendance').select('schedule_id,volunteer_profile_id,was_absent') : Promise.resolve({ data: [], error: null }),
       supabase.from('visitor_service_gift_reports').select('service_date,service_label,gifts_delivered'),
-      isAdmin ? supabase.from('ministry_schedule_unavailability').select('unavailable_on,volunteer_profile_id').gte('unavailable_on', churchDate()) : null,
+      isAdmin ? supabase.from('ministry_schedule_unavailability').select('unavailable_on,volunteer_profile_id,service_label').gte('unavailable_on', churchDate()) : null,
     ])
     setUnavailability(unavailabilityResult?.data ?? [])
     setUnavailabilityError(Boolean(unavailabilityResult?.error))
     if (scheduleResult.error || assignmentResult.error || profileResult.error || attendanceResult.error || visitorReportResult.error) {
-      setError('Não foi possível carregar as escalas. Confira se as migrations de escala e presença estão aplicadas no Supabase.')
+      setError('Não foi possível carregar as escalas. Tente novamente em alguns instantes.')
       setSchedules([]); setVolunteers([])
     } else {
       const people = (profileResult.data ?? []) as Volunteer[]
@@ -257,7 +265,7 @@ export function SchedulePage() {
         p_assignments: assignments,
       })
       if (saveError || !data) {
-        setCreateError(saveError?.code === 'P0409' ? 'Há voluntário indisponível nesta data. Revise a seleção antes de salvar.' : saveError?.code === '23505' ? 'Já existe uma escala para essa data e culto, ou uma atribuição duplicada.' : 'Não foi possível salvar a escala. Confira a conexão e tente novamente.')
+        setCreateError(saveError?.code === 'P0409' ? 'Há voluntário indisponível neste culto. Revise a seleção antes de salvar.' : saveError?.code === '23505' ? 'Já existe uma escala para essa data e culto, ou uma atribuição duplicada.' : 'Não foi possível salvar a escala. Confira a conexão e tente novamente.')
         if (saveError?.code === 'P0409') await load()
         return
       }
@@ -274,14 +282,14 @@ export function SchedulePage() {
   }
   async function addAssignment(schedule: Schedule, ministryRole: string, personId: string) {
     setError(''); setNotice('')
-    if (!supabase || !session?.user.id || !isAdmin || !editingScheduleIds.includes(schedule.id) || !personId || unavailableByDate.get(schedule.service_date)?.has(personId)) return
+    if (!supabase || !session?.user.id || !isAdmin || !editingScheduleIds.includes(schedule.id) || !personId || blockedForService(unavailableByDate, schedule.service_date, schedule.service_label)?.has(personId)) return
     setSaving(true)
     const { error: saveError } = await supabase.from('ministry_schedule_assignments').insert({ schedule_id: schedule.id, volunteer_profile_id: personId, ministry_role: ministryRole, created_by: session.user.id })
     setSaving(false)
     if (saveError) {
       if (saveError.code === 'P0409') {
         await load()
-        setError('Essa pessoa está indisponível na data da escala.')
+        setError('Essa pessoa está indisponível neste culto.')
       } else setError(saveError.code === '23505' ? 'Essa pessoa já está nessa função nesta escala.' : 'Não foi possível adicionar a atribuição.')
       return
     }
@@ -344,7 +352,7 @@ export function SchedulePage() {
         }
         setError(`${prefix}Não foi possível enviar os avisos. Detalhe: ${detail}`)
       } else if (!data?.configured) {
-        setNotice(`${prefix}As notificações push precisam ser configuradas no Supabase.`)
+        setNotice(`${prefix}As notificações ainda não foram configuradas.`)
       } else if (!data.sent) {
         setNotice(`${prefix}Nenhum voluntário escalado tem notificações ativadas em seus dispositivos.`)
       } else {
@@ -357,9 +365,10 @@ export function SchedulePage() {
   const todayKey = churchDate()
   const unavailableByDate = new Map<string, Set<string>>()
   for (const entry of unavailability) {
-    const volunteerIds = unavailableByDate.get(entry.unavailable_on) ?? new Set<string>()
+    const key = entry.service_label === 'all' ? entry.unavailable_on : `${entry.unavailable_on}|${entry.service_label}`
+    const volunteerIds = unavailableByDate.get(key) ?? new Set<string>()
     volunteerIds.add(entry.volunteer_profile_id)
-    unavailableByDate.set(entry.unavailable_on, volunteerIds)
+    unavailableByDate.set(key, volunteerIds)
   }
   const openSchedules = schedules.filter(schedule => schedule.service_date >= todayKey)
   const historicalSchedules = schedules.filter(schedule => schedule.service_date < todayKey)
@@ -411,15 +420,15 @@ export function SchedulePage() {
   return <div className="animate-in space-y-5">
     {mobileBack}
     {!editingMobileSchedule && <>
-    <PageHeader icon={CalendarDays} eyebrow="GESTÃO DO MINISTÉRIO DE BOAS-VINDAS" title="Escala de Voluntários"/>
+    <PageHeader title="Escala de Voluntários"/>
     <PageTabs ariaLabel="Visualização das escalas" activeId={scheduleTab} onChange={value => setSearchParams(value === 'open' ? {} : { tab: value })} tabs={[{ id: 'open', label: 'Escala Atual', badge: `Semana ativa · ${openSchedules.length}` }, { id: 'extra', label: 'Escala extra', controls: 'extra-schedules-panel' }, { id: 'history', label: 'Histórico', badge: `${historicalSchedules.length} cultos` }]}/>
     {isAdmin && <VolunteerUnavailabilityPanel volunteers={volunteers} entries={unavailability} today={todayKey} loading={loading} loadError={unavailabilityError}
       onSaved={entry => {
-        setUnavailability(current => [...current.filter(item => item.unavailable_on !== entry.unavailable_on || item.volunteer_profile_id !== entry.volunteer_profile_id), entry])
+        setUnavailability(current => [...current.filter(item => !sameBlock(item, entry)), entry])
         setWeeklySuggestion(null)
       }}
       onRemoved={entry => {
-        setUnavailability(current => current.filter(item => item.unavailable_on !== entry.unavailable_on || item.volunteer_profile_id !== entry.volunteer_profile_id))
+        setUnavailability(current => current.filter(item => !sameBlock(item, entry)))
         setWeeklySuggestion(null)
       }}
     >
@@ -446,7 +455,7 @@ export function SchedulePage() {
     {isAdmin && !editingMobileSchedule && <form id="schedule-create" onSubmit={createSchedule} className="space-y-3 rounded-2xl border border-[#E5DDCF] bg-white p-4 shadow-[0_3px_14px_rgba(0,0,0,.025)] sm:p-5">
       <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
         <label className="text-xs font-semibold uppercase tracking-wide text-[#81796D]">Dia do culto<input aria-label="Dia do culto" className="form-input mt-1.5 h-11 w-full" type="date" required value={newDate} onChange={event => setNewDate(event.target.value)}/></label>
-        <label className="text-xs font-semibold uppercase tracking-wide text-[#81796D]">Culto e hor?rio<select aria-label="Culto" className="form-input mt-1.5 h-11 w-full" value={newService} onChange={event => setNewService(event.target.value as ServiceLabel)}><option value="Quinta às 19h15">Quinta • Noite</option><option value="Domingo às 10h">Domingo • Manhã</option><option value="Domingo às 18h">Domingo • Noite</option></select></label>
+        <label className="text-xs font-semibold uppercase tracking-wide text-[#81796D]">Culto e horário<select aria-label="Culto" className="form-input mt-1.5 h-11 w-full" value={newService} onChange={event => setNewService(event.target.value as ServiceLabel)}><option value="Quinta às 19h15">Quinta • Noite</option><option value="Domingo às 10h">Domingo • Manhã</option><option value="Domingo às 18h">Domingo • Noite</option></select></label>
         <button type="submit" disabled={saving} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[#8A6729] px-4 text-sm font-semibold text-white disabled:opacity-60"><Plus size={16}/>{saving ? 'Salvando…' : 'Criar escala'}</button>
       </div>
       <p className="text-sm text-[#68645C]">{scheduleDressCode}</p>
@@ -473,7 +482,7 @@ export function SchedulePage() {
       const volunteersInOtherServices = isEditing ? volunteerIdsInOtherServices(schedules, schedule.service_date, schedule.id) : null
       const volunteerCount = new Set(schedule.assignments.map(item => item.volunteer_profile_id)).size
       const assignedVolunteers = [...new Map(schedule.assignments.map(item => [item.volunteer_profile_id, item.volunteer?.display_name ?? 'Voluntário'])).entries()]
-      const unavailable = isAdmin ? unavailableByDate.get(schedule.service_date) : undefined
+      const unavailable = isAdmin ? blockedForService(unavailableByDate, schedule.service_date, schedule.service_label) : undefined
       const unavailableAssigned = assignedVolunteers.filter(([id]) => unavailable?.has(id))
       const repeatVolunteers = isAdmin ? assignedVolunteers.filter(([id]) => servedSameServiceLastWeek(schedules, schedule, id)) : []
       const handleDelete = isAdmin ? () => { setDeleteError(''); setScheduleToDelete(schedule) } : undefined
@@ -508,7 +517,7 @@ export function SchedulePage() {
             <button type="button" aria-label={`Excluir escala de ${schedule.service_label} em ${formatDate(schedule.service_date)}`} onClick={handleDelete} className="grid size-10 shrink-0 place-items-center rounded-lg text-[#8B3C32] hover:bg-red-50"><Trash2 size={16}/></button>
           </div>}
         </header>}
-        {unavailableAssigned.length > 0 && <p role="status" className="status-pending border-t px-4 py-2.5 text-sm sm:px-5">Revise a escala. Indisponíveis neste dia: {unavailableAssigned.map(([, name]) => name).join(', ')}.</p>}
+        {unavailableAssigned.length > 0 && <p role="status" className="status-pending border-t px-4 py-2.5 text-sm sm:px-5">Revise a escala. Indisponíveis neste culto: {unavailableAssigned.map(([, name]) => name).join(', ')}.</p>}
         {isExpanded && (!isMobile || editingMobileSchedule) && <>
           {repeatVolunteers.length > 0 && <div aria-label="Avisos de repetição na escala" className="flex flex-wrap gap-2 border-t border-[#EEE8DC] px-4 py-3 sm:px-5">{repeatVolunteers.map(([id, name]) => <span key={id} role="status" className="status-pending inline-flex max-w-full items-start gap-2 rounded-xl border px-3 py-2 text-xs leading-5"><Info size={14} className="mt-0.5 shrink-0"/><span><strong>{name}:</strong> essa pessoa serviu nesse culto na semana passada</span></span>)}</div>}
           <aside aria-label="Observação da escala" className="mx-4 my-5 rounded-xl border border-[#F0CDCA] bg-[#FFF3F2] px-4 py-5 sm:mx-5 sm:px-5">
@@ -581,7 +590,7 @@ export function SchedulePage() {
       </section>
     })}</div>}
     </>}
-    {isAdmin && showCreateDialog && <CreateScheduleDialog date={newDate} service={newService} volunteers={volunteers} schedules={schedules} unavailable={unavailableByDate.get(newDate)} saving={saving} error={createError} onCancel={() => { if (!saving) setShowCreateDialog(false) }} onSave={assignments => void saveCreatedSchedule(assignments)}/>}
+    {isAdmin && showCreateDialog && <CreateScheduleDialog date={newDate} service={newService} volunteers={volunteers} schedules={schedules} unavailable={blockedForService(unavailableByDate, newDate, newService)} saving={saving} error={createError} onCancel={() => { if (!saving) setShowCreateDialog(false) }} onSave={assignments => void saveCreatedSchedule(assignments)}/>}
     {scheduleToDelete && <DeleteScheduleDialog description={`Excluir a escala ${scheduleToDelete.service_label} de ${formatDate(scheduleToDelete.service_date)} e todas as atribuições?`} deleting={deleting} error={deleteError} onCancel={() => setScheduleToDelete(null)} onConfirm={() => void deleteSchedule(scheduleToDelete)}/>}
   </div>
 }

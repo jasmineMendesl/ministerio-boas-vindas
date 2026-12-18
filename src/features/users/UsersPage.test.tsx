@@ -3,9 +3,38 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { UsersPage } from './UsersPage'
 
 const mocks = vi.hoisted(() => ({ rpc: vi.fn(), invoke: vi.fn() }))
+vi.mock('../../app/AuthProvider', () => ({ useAuth: () => ({ session: { user: { id: 'me' } }, role: 'admin' }) }))
 vi.mock('../../lib/supabase', () => ({ supabase: { rpc: mocks.rpc, functions: { invoke: mocks.invoke } } }))
 
 afterEach(() => { cleanup(); vi.resetAllMocks() })
+
+it('protects the current account and only removes a confirmed user after success', async () => {
+  // jsdom does not implement the native dialog API.
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true, value(this: HTMLDialogElement) { this.open = true },
+  })
+  mocks.rpc.mockResolvedValue({ data: [
+    { id: 'me', display_name: 'Admin', active: true },
+    { id: 'person', display_name: 'Bruna', email: 'bruna@example.test', active: true },
+  ], error: null })
+  mocks.invoke.mockResolvedValueOnce({ error: new Error() }).mockResolvedValueOnce({ data: { success: true } })
+  render(<UsersPage />)
+  const remove = await screen.findByRole('button', { name: 'Excluir usuário Bruna' })
+  expect(screen.queryByRole('button', { name: 'Excluir usuário Admin' })).toBeNull()
+  fireEvent.click(remove)
+  expect(screen.getByRole('dialog').textContent).toContain('bruna@example.test')
+  fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+  expect(mocks.invoke).not.toHaveBeenCalled()
+  fireEvent.click(remove)
+  fireEvent.click(screen.getByRole('button', { name: 'Excluir usuário' }))
+  await screen.findByRole('alert')
+  expect(screen.getByRole('rowheader', { name: 'Bruna' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Excluir usuário' }))
+  await screen.findByText(/Usuário excluído/)
+  expect(mocks.invoke).toHaveBeenCalledWith('delete-team-user', { body: { user_id: 'person' } })
+  expect(screen.queryByText('Bruna')).toBeNull()
+  expect(screen.getByText('Admin')).toBeTruthy()
+})
 
 it('creates a login with the volunteer details and submits a normalized phone', async () => {
   mocks.rpc.mockResolvedValue({ data: [], error: null })

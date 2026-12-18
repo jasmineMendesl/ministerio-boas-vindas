@@ -206,10 +206,10 @@ export function DecisionsPage() {
   }
 
   return <div className="animate-in min-w-0 space-y-4 text-[#161616] sm:space-y-5">
-    <PageHeader eyebrow="MÓDULO PASTORAL · DADOS DO SUPABASE" title="Decisões de Fé e Vidas Transformadas" description="“Digo-vos que assim haverá alegria no céu por um pecador que se arrepende.” — Lucas 15:7" actions={<Button type="button" variant="outline" size="icon" onClick={shareScreen} aria-label="Copiar link da tela" title="Copiar link desta tela" className="size-10 shrink-0 rounded-lg bg-white"><Share2 size={15}/></Button>}/>
+    <PageHeader title="Decisões de Fé e Vidas Transformadas" actions={<Button type="button" variant="outline" size="icon" onClick={shareScreen} aria-label="Copiar link da tela" title="Copiar link desta tela" className="size-10 shrink-0 rounded-lg bg-white"><Share2 size={15}/></Button>}/>
 
     {notice && <div role="status" className="flex items-start justify-between gap-3 rounded-xl border border-[#F0E6D2] bg-white px-3 py-2.5 text-xs"><span>{notice}</span><button type="button" aria-label="Fechar aviso" onClick={() => setNotice('')}><X size={14}/></button></div>}
-    {loading && <div role="status" className="rounded-xl border border-[#E5DDCF] bg-white px-3 py-2 text-xs text-[#68645C]">Carregando decisões do Supabase...</div>}
+    {loading && <div role="status" className="rounded-xl border border-[#E5DDCF] bg-white px-3 py-2 text-xs text-[#68645C]">Carregando decisões…</div>}
 
     <section aria-label="Indicadores anuais de decisões" className="grid grid-cols-1 gap-2.5 min-[420px]:grid-cols-2 xl:grid-cols-4">
       <Metric icon={UsersRound} label="Total de Decisões no Ano" value={yearRecords.length} helper={`+${currentMonthRecords.length} neste mês`} tone="sage"/>
@@ -335,7 +335,7 @@ export function DecisionRegistrationPage() {
   }
 
   return <main className="animate-in mx-auto w-full min-w-0 max-w-3xl space-y-4 text-[#161616] sm:space-y-5">
-    <PageHeader eyebrow="ACOLHIMENTO" title="Registrar nova decisão" description="Registre a decisão e inicie o acompanhamento da pessoa." actions={<Button type="button" variant="outline" size="sm" onClick={() => navigate('/', { replace: true })} className="min-h-10 rounded-lg px-3 text-sm"><ArrowLeft size={15}/> Voltar ao Dashboard</Button>}/>
+    <PageHeader title="Registrar nova decisão" actions={<Button type="button" variant="outline" size="sm" onClick={() => navigate('/', { replace: true })} className="min-h-10 rounded-lg px-3 text-sm"><ArrowLeft size={15}/> Voltar ao Dashboard</Button>}/>
     <form onSubmit={submitDecision} className="min-w-0 space-y-5 rounded-2xl border border-[#E5DDCF] bg-white p-4 shadow-[0_4px_14px_rgba(0,0,0,.04)] sm:p-7">
       <label className="block text-sm font-medium">Nome completo <span className="text-red-600">*</span><input className="form-input mt-2 h-11 text-sm" autoComplete="name" maxLength={120} required value={name} onChange={event => setName(event.target.value)} placeholder="Nome completo da pessoa"/></label>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -348,7 +348,7 @@ export function DecisionRegistrationPage() {
       <label className="block text-sm font-medium">Pedido de oração ou observação pastoral<textarea className="form-input form-textarea mt-2 min-h-[110px] text-sm" maxLength={4000} value={observations} onChange={event => setObservations(event.target.value)} placeholder="Observações relevantes para o acompanhamento"/></label>
       {error && <p role="alert" className="status-negative rounded-lg border px-3 py-2.5 text-sm">{error}</p>}
       <div className="flex flex-col-reverse gap-2 border-t border-[#E5DDCF] pt-4 sm:flex-row sm:justify-end"><Button type="button" variant="outline" onClick={() => navigate('/', { replace: true })} className="h-10 px-4 text-sm">Cancelar</Button><Button type="submit" disabled={saving} className="h-10 rounded-lg bg-[#8A6729] px-5 text-sm">{saving ? 'Registrando...' : 'Registrar decisão'}</Button></div>
-      <p className="text-xs leading-5 text-[#68645C]">A decisão e a pendência de acompanhamento serão gravadas no Supabase.</p>
+      <p className="text-xs leading-5 text-[#68645C]">Ao salvar a decisão, o sistema criará uma pendência de primeiro contato.</p>
     </form>
   </main>
 }

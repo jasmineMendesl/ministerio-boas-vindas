@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Bookmark, CalendarDays, ChartNoAxesCombined, ClipboardList, Coffee, HeartHandshake, Plus, UsersRound, type LucideIcon } from 'lucide-react'
+import { Bookmark, CalendarDays, ClipboardList, Coffee, HeartHandshake, Plus, UsersRound, type LucideIcon } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Button } from '../../components/ui/button'
 import { PageHeader } from '../../components/PageHeader'
@@ -11,16 +11,16 @@ import { useMobileLayout } from '../../lib/use-mobile-layout'
 import { DashboardScheduleList } from './DashboardScheduleList'
 import { MobileDashboardOverview, type DashboardEvent, type GiftReportDay } from './MobileDashboardOverview'
 
-type Stats = { visitorsThisMonth: number; decisionsThisMonth: number; awaitingContact: number; invitations: number; nextEvent: string; sundayVisitors: number; thursdayVisitors: number; sundayAcceptances: number; thursdayAcceptances: number; comparisonYear: number }
+type Stats = { visitorsThisMonth: number; decisionsThisMonth: number; awaitingContact: number; invitations: number; nextEvent: string; sundayVisitors: number; thursdayVisitors: number; sundayAcceptances: number; thursdayAcceptances: number }
 type VisitorMetrics = { gifts: number | null; registrations: number | null }
-const emptyStats: Stats = { visitorsThisMonth: 0, decisionsThisMonth: 0, awaitingContact: 0, invitations: 0, nextEvent: '', sundayVisitors: 0, thursdayVisitors: 0, sundayAcceptances: 0, thursdayAcceptances: 0, comparisonYear: new Date().getFullYear() }
+const emptyStats: Stats = { visitorsThisMonth: 0, decisionsThisMonth: 0, awaitingContact: 0, invitations: 0, nextEvent: '', sundayVisitors: 0, thursdayVisitors: 0, sundayAcceptances: 0, thursdayAcceptances: 0 }
 
-function SummaryCard({ icon: Icon, title, value, subtitle }: { icon: typeof UsersRound; title: string; value: number | string; subtitle: string }) {
-  return <article className="rounded-2xl border border-[#E5DDCF] bg-white p-4 shadow-[0_3px_12px_rgba(0,0,0,.035)]"><span className="grid size-9 place-items-center rounded-lg bg-[#F0E6D2] text-[#8A6729]"><Icon size={18}/></span><p className="mt-3 text-xs text-[#68645C]">{title}</p><p className="mt-1 text-2xl font-semibold tracking-tight">{value}</p><p className="mt-1 text-xs text-[#68645C]">{subtitle}</p></article>
+function SummaryCard({ icon: Icon, title, value, subtitle }: { icon: typeof UsersRound; title: string; value: number | string; subtitle?: string }) {
+  return <article className="rounded-2xl border border-[#E5DDCF] bg-white p-4 shadow-[0_3px_12px_rgba(0,0,0,.035)]"><span className="grid size-9 place-items-center rounded-lg bg-[#F0E6D2] text-[#8A6729]"><Icon size={18}/></span><p className="mt-3 text-xs text-[#68645C]">{title}</p><p className="mt-1 text-2xl font-semibold tracking-tight">{value}</p>{subtitle && <p className="mt-1 text-xs text-[#68645C]">{subtitle}</p>}</article>
 }
 
-function MetricCard({ icon: Icon, label, value, helper }: { icon: LucideIcon; label: string; value: string | number; helper: string }) {
-  return <article className="flex min-w-0 items-center gap-3 rounded-xl border border-[#E5DDCF] bg-white px-3 py-3.5 shadow-[0_2px_7px_rgba(0,0,0,.025)] sm:gap-3.5 sm:px-4"><div className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#F0E6D2] text-[#8A6729]"><Icon size={17} strokeWidth={1.8}/></div><div className="min-w-0"><p className="truncate text-xs text-[#68645C]">{label}</p><p className="mt-0.5 text-xl font-semibold leading-6 tracking-tight text-[#161616]">{value}</p><p className="mt-0.5 truncate text-xs text-[#68645C]">{helper}</p></div></article>
+function MetricCard({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string | number }) {
+  return <article className="flex min-w-0 items-center gap-3 rounded-xl border border-[#E5DDCF] bg-white px-3 py-3.5 shadow-[0_2px_7px_rgba(0,0,0,.025)] sm:gap-3.5 sm:px-4"><div className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#F0E6D2] text-[#8A6729]"><Icon size={17} strokeWidth={1.8}/></div><div className="min-w-0"><p className="truncate text-xs text-[#68645C]">{label}</p><p className="mt-0.5 text-xl font-semibold leading-6 tracking-tight text-[#161616]">{value}</p></div></article>
 }
 
 async function loadGiftReportDays(client: NonNullable<typeof supabase>): Promise<GiftReportDay[] | null> {
@@ -99,7 +99,7 @@ export function DashboardPage() {
           thursdayVisitors: annualGiftReports.filter(row => getServiceDay(row.service_date) === 'thursday').reduce((total, row) => total + row.gifts_delivered, 0),
           sundayAcceptances: (acceptanceDays.data ?? []).filter(row => getServiceDay(row.decided_on) === 'sunday').length,
           thursdayAcceptances: (acceptanceDays.data ?? []).filter(row => getServiceDay(row.decided_on) === 'thursday').length,
-          comparisonYear,
+
         })
       }
       setLoading(false)
@@ -114,12 +114,12 @@ export function DashboardPage() {
   const viewerId = session?.user.id
 
   return <div className="animate-in flex flex-col gap-3 text-[#161616] sm:gap-5">
-    <div className="max-sm:order-last max-sm:[&_header]:border-0 max-sm:[&_header]:pb-0 max-sm:[&_header>div:first-child]:sr-only">
-    <PageHeader icon={ChartNoAxesCombined} eyebrow="VISÃO GERAL · DADOS DO SUPABASE" title={`Bom dia, ${displayName ?? 'equipe'}`} description="Acolhimento e acompanhamento da comunidade." actions={
-      <>
-        <Button type="button" className="bg-[#8A6729] hover:bg-[#6B4F1D]" onClick={() => navigate('/visitantes?cadastro=1')}><Plus size={15}/> Cadastrar Visitante</Button>
-        <Button type="button" variant="outline" onClick={() => navigate('/decisoes/nova')}><HeartHandshake size={16}/> Registrar nova decisão</Button>
-      </>
+    <div className="max-sm:[&_header]:border-0 max-sm:[&_header]:pb-0 max-sm:[&_header>div:first-child]:sr-only">
+    <PageHeader title={`Bom dia, ${displayName ?? 'equipe'}`} actions={
+      <div className="grid grid-cols-2 gap-2 sm:flex">
+        <Button type="button" variant="outline" className="max-sm:h-auto max-sm:min-h-12 max-sm:px-2 max-sm:py-2 max-sm:leading-tight" onClick={() => navigate('/decisoes/nova')}><HeartHandshake className="shrink-0" size={16}/> Registrar nova decisão</Button>
+        <Button type="button" className="bg-[#8A6729] hover:bg-[#6B4F1D] max-sm:h-auto max-sm:min-h-12 max-sm:px-2 max-sm:py-2 max-sm:leading-tight" onClick={() => navigate('/visitantes?cadastro=1')}><Plus className="shrink-0" size={15}/> Cadastrar Visitante</Button>
+      </div>
     }/>
     </div>
     {state?.decisionRegistered === true && <p role="status" className="status-positive rounded-lg border px-3 py-2 text-sm">Decisão registrada e pendência de primeiro contato criada.</p>}
@@ -129,18 +129,18 @@ export function DashboardPage() {
     {!isMobile && <>
     {loading && <p role="status" className="text-xs text-[#68645C]">Carregando indicadores…</p>}
     <section aria-label="Indicadores do ministério" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <SummaryCard icon={UsersRound} title="Visitantes neste mês" value={stats.visitorsThisMonth} subtitle="Contados pelos mimos entregues"/>
-      <SummaryCard icon={HeartHandshake} title="Decisões neste mês" value={stats.decisionsThisMonth} subtitle="Aceitações e reconciliações"/>
-      <SummaryCard icon={CalendarDays} title="Aguardando primeiro contato" value={stats.awaitingContact} subtitle="Pendências de acompanhamento"/>
-      <SummaryCard icon={Coffee} title="Convidados na próxima edição" value={stats.invitations} subtitle={stats.nextEvent ? `Edição em ${new Date(`${stats.nextEvent}T12:00:00`).toLocaleDateString('pt-BR')}` : 'Nenhuma edição futura cadastrada'}/>
+      <SummaryCard icon={UsersRound} title="Visitantes neste mês" value={stats.visitorsThisMonth}/>
+      <SummaryCard icon={HeartHandshake} title="Decisões neste mês" value={stats.decisionsThisMonth}/>
+      <SummaryCard icon={CalendarDays} title="Aguardando primeiro contato" value={stats.awaitingContact}/>
+      <SummaryCard icon={Coffee} title="Convidados na próxima edição" value={stats.invitations} subtitle={stats.nextEvent ? `Edição em ${new Date(`${stats.nextEvent}T12:00:00`).toLocaleDateString('pt-BR')}` : undefined}/>
     </section>
     <section aria-label="Indicadores de visitantes" className="grid gap-2.5 sm:grid-cols-3">
-      <MetricCard icon={Bookmark} label="Mimos reportados" value={visitorMetrics?.gifts ?? '—'} helper="Soma dos fechamentos de culto"/>
-      <MetricCard icon={ClipboardList} label="Cadastros de visitantes" value={visitorMetrics?.registrations ?? '—'} helper="Registros de visita"/>
-      <MetricCard icon={UsersRound} label="Taxa de Preenchimento" value={fillRate} helper="Cadastros ÷ mimos entregues"/>
+      <MetricCard icon={Bookmark} label="Mimos reportados" value={visitorMetrics?.gifts ?? '—'}/>
+      <MetricCard icon={ClipboardList} label="Cadastros de visitantes" value={visitorMetrics?.registrations ?? '—'}/>
+      <MetricCard icon={UsersRound} label="Taxa de Preenchimento" value={fillRate}/>
       {visitorMetrics?.registrations === null && <p role="alert" className="text-xs text-[#68645C] sm:col-span-3">Não foi possível consultar o total de cadastros de visitantes.</p>}
     </section>
-    {!loading && !error && <section aria-label="Comparativo de visitas e aceitações por culto" className="space-y-3 rounded-2xl border border-[#E5DDCF] bg-white p-4 shadow-[0_3px_12px_rgba(0,0,0,.035)] sm:p-5"><div><h2 className="text-base font-semibold">Domingo x Quinta-feira</h2><p className="mt-1 text-xs text-[#68645C]">Comparativo de visitas e aceitações em {stats.comparisonYear}. Domingo soma os cultos das 10h e 18h.</p></div><div className="grid gap-3 sm:grid-cols-2"><article className="rounded-xl border border-[#E5DDCF] bg-[#FBF9F4] p-4"><h3 className="font-semibold">Domingo</h3><div className="mt-3 grid grid-cols-2 gap-3"><div><p className="text-xs text-[#68645C]">Visitantes</p><p className="mt-1 text-2xl font-semibold">{stats.sundayVisitors}</p></div><div><p className="text-xs text-[#68645C]">Aceitações</p><p className="mt-1 text-2xl font-semibold">{stats.sundayAcceptances}</p></div></div></article><article className="rounded-xl border border-[#E5DDCF] bg-[#FBF9F4] p-4"><h3 className="font-semibold">Quinta-feira · 19h15</h3><div className="mt-3 grid grid-cols-2 gap-3"><div><p className="text-xs text-[#68645C]">Visitantes</p><p className="mt-1 text-2xl font-semibold">{stats.thursdayVisitors}</p></div><div><p className="text-xs text-[#68645C]">Aceitações</p><p className="mt-1 text-2xl font-semibold">{stats.thursdayAcceptances}</p></div></div></article></div></section>}
+    {!loading && !error && <section aria-label="Comparativo de visitas e aceitações por culto" className="space-y-3 rounded-2xl border border-[#E5DDCF] bg-white p-4 shadow-[0_3px_12px_rgba(0,0,0,.035)] sm:p-5"><h2 className="text-base font-semibold">Domingo x Quinta-feira</h2><div className="grid gap-3 sm:grid-cols-2"><article className="rounded-xl border border-[#E5DDCF] bg-[#FBF9F4] p-4"><h3 className="font-semibold">Domingo</h3><div className="mt-3 grid grid-cols-2 gap-3"><div><p className="text-xs text-[#68645C]">Visitantes</p><p className="mt-1 text-2xl font-semibold">{stats.sundayVisitors}</p></div><div><p className="text-xs text-[#68645C]">Aceitações</p><p className="mt-1 text-2xl font-semibold">{stats.sundayAcceptances}</p></div></div></article><article className="rounded-xl border border-[#E5DDCF] bg-[#FBF9F4] p-4"><h3 className="font-semibold">Quinta-feira · 19h15</h3><div className="mt-3 grid grid-cols-2 gap-3"><div><p className="text-xs text-[#68645C]">Visitantes</p><p className="mt-1 text-2xl font-semibold">{stats.thursdayVisitors}</p></div><div><p className="text-xs text-[#68645C]">Aceitações</p><p className="mt-1 text-2xl font-semibold">{stats.thursdayAcceptances}</p></div></div></article></div></section>}
     {!loading && !error && <p className="text-xs text-[#68645C]">Indicadores consultados com sua conta e filtrados pelas permissões do perfil.</p>}
     </>}
   </div>

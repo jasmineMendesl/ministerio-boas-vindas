@@ -72,7 +72,6 @@ export function AppLayout() {
           <div className="brand-mark size-9 shrink-0 text-sm">B</div>
           <span className="min-w-0 text-control font-semibold leading-tight sm:text-base">Ministério de<br className="sm:hidden"/> Boas-Vindas</span>
         </div>
-        <div className="hidden md:block"><p className="text-xs text-muted">MINISTÉRIO DE BOAS-VINDAS</p><p className="text-sm font-medium">Acolhimento com cuidado e propósito</p></div>
         <div className="ml-auto hidden items-center gap-2 sm:flex"><span className="size-2 rounded-full bg-emerald-500"/><span className="text-xs text-muted">Área da equipe</span></div>
         <div className="ml-auto flex shrink-0 items-center gap-2"><PushNotificationControl/><Button className="min-h-11 min-w-11 shrink-0 md:hidden" variant="ghost" size="icon" aria-label={signingOut ? 'Saindo' : 'Sair'} disabled={signingOut} onClick={() => void signOut()}><LogOut size={17}/></Button></div>
       </header>

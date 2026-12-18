@@ -17,3 +17,6 @@ verify_jwt = false
 
 [functions.reset-team-password]
 verify_jwt = false
+
+[functions.delete-team-user]
+verify_jwt = false

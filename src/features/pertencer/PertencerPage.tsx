@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Archive, CalendarDays, CheckCircle2, ChevronDown, Coffee, MessageCircle, MoreVertical, Pencil, Plus, Search, Trash2, UsersRound, X, XCircle, Clock3, Save, ClipboardList } from 'lucide-react'
+import { Archive, CalendarDays, CheckCircle2, ChevronDown, MessageCircle, MoreVertical, Pencil, Plus, Search, Trash2, UsersRound, X, XCircle, Clock3, Save, ClipboardList } from 'lucide-react'
 import { useAuth } from '../../app/AuthProvider'
 import { supabase } from '../../lib/supabase'
 import { churchDate } from '../../lib/church-date'
@@ -282,7 +282,7 @@ export function PertencerPage() {
     } else if (notificationError) {
       setNotice('Roteiro salvo. Não foi possível enviar os avisos agora; a equipe pode consultar o Projeto Pertencer no sistema.')
     } else if (!notification?.configured) {
-      setNotice('Roteiro salvo. As notificações push precisam ser configuradas no Supabase.')
+      setNotice('Roteiro salvo. As notificações ainda não foram configuradas.')
     } else if (!notification.sent) {
       setNotice('Roteiro salvo. Nenhum voluntário escalado ativou notificações neste dispositivo.')
     } else {
@@ -439,7 +439,7 @@ export function PertencerPage() {
     {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</div>}
     {notice && <div role="status" className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-900">{notice}</div>}
     <div className="sr-only sm:not-sr-only">
-      <PageHeader icon={Coffee} eyebrow="MÓDULO PERTENCER · CONECTADO AO SUPABASE" title="Projeto Pertencer" description="Café de integração e fraternidade."/>
+      <PageHeader title="Projeto Pertencer"/>
     </div>
 
     <section aria-label="Próxima edição do Projeto Pertencer" className="rounded-2xl border border-[#EAE3D8] bg-white p-3.5 shadow-[0_2px_8px_rgba(65,46,19,.04)] sm:p-6">

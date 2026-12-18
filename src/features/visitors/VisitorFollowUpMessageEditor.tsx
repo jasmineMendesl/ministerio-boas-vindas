@@ -18,7 +18,7 @@ export function VisitorFollowUpMessageEditor() {
     setLoading(true)
     setLoadError(false)
     try {
-      if (!supabase) throw new Error('Supabase unavailable')
+      if (!supabase) throw new Error('Serviço indisponível')
       const { data, error } = await supabase.from('visitor_follow_up_messages').select('step,body')
       if (error) throw error
       setSavedBodies(Object.fromEntries((data ?? []).map(row => [row.step, row.body])))

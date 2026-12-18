@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
-import { CalendarDays, Check, ChevronLeft, ChevronRight, Plus, Search, Trash2, UsersRound, X } from 'lucide-react'
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Plus, Search, Trash2, X } from 'lucide-react'
 import { Button } from '../../components/ui/button'
 import { PageTabs } from '../../components/PageTabs'
 import { useAuth } from '../../app/AuthProvider'
@@ -9,20 +9,17 @@ import { supabase } from '../../lib/supabase'
 import { churchDate } from '../../lib/church-date'
 import { filterVisitors, firstVisit, formatVisitorPhone, type VisitorPerson, type VisitorVisit } from './visitor-data'
 import { isValidPrayerRequest, isValidServiceDate, normalizeBrazilianPhone, normalizePrayerRequest, normalizeVisitorName } from '../../../supabase/functions/_shared/visitor-validation'
-import { matchesServiceDay, type ServiceDayFilter } from '../../lib/service-day'
 import { VisitorFollowUpPanel } from './VisitorFollowUpPanel'
 import { VisitorListCard, visitorListColumns } from './VisitorListCard'
 
-const months = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
 const services = ['Todos os cultos', 'Domingo às 10h', 'Domingo às 18h', 'Quinta às 19h15']
 const visitorPageSize = 10
 type ServiceGiftReport = { id: string; serviceDate: string; serviceLabel: string; giftsDelivered: number; responsible: string }
 type ServiceGiftReportRow = { id: string; service_date: string; service_label: string; gifts_delivered: number; responsible_user_id: string; responsible_profile: { display_name: string } | null }
 type VisitorTab = 'gifts' | 'visitors' | 'follow-up'
-function visitorTab(value: string | null): VisitorTab {
-  return value === 'gifts' || value === 'follow-up' ? value : 'visitors'
+function visitorTab(value: string | null, isAdmin: boolean): VisitorTab {
+  return value === 'gifts' || (isAdmin && value === 'follow-up') ? value : 'visitors'
 }
-type VisitorSourceFilter = 'qr' | 'all'
 function localDateInput() { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}` }
 
 function formatDate(value: string, includeTime = false) {
@@ -30,12 +27,11 @@ function formatDate(value: string, includeTime = false) {
   return new Date(date).toLocaleString('pt-BR', includeTime ? { dateStyle: 'short', timeStyle: 'short' } : { dateStyle: 'medium' })
 }
 
-function visitorVisitMatchesFilters(visit: VisitorVisit, month: number, year: number, serviceDay: ServiceDayFilter) {
+function visitorVisitMatchesFilters(visit: VisitorVisit, month: number, year: number) {
   const value = visit.visitedOn ?? visit.registeredAt
   const date = new Date(value.length === 10 ? `${value}T12:00:00` : value)
   return (month === 0 || date.getMonth() + 1 === month)
     && (year === 0 || date.getFullYear() === year)
-    && matchesServiceDay(value, serviceDay)
 }
 
 export function VisitorsPage() {
@@ -46,10 +42,8 @@ export function VisitorsPage() {
   const [visitorsError, setVisitorsError] = useState('')
   const [visitorNotesError, setVisitorNotesError] = useState('')
   const [search, setSearch] = useState('')
-  const [month, setMonth] = useState(() => Number(churchDate().slice(5, 7)))
-  const [year, setYear] = useState(() => Number(churchDate().slice(0, 4)))
-  const [serviceDay, setServiceDay] = useState<ServiceDayFilter>('all')
-  const [visitorSource, setVisitorSource] = useState<VisitorSourceFilter>('all')
+  const [period, setPeriod] = useState(() => churchDate().slice(0, 7))
+  const [year, month] = period ? period.split('-').map(Number) : [0, 0]
   const [visitorPage, setVisitorPage] = useState(1)
   const [showManualForm, setShowManualForm] = useState(false)
   const [manualName, setManualName] = useState('')
@@ -74,7 +68,7 @@ export function VisitorsPage() {
   const [notePerson, setNotePerson] = useState<VisitorPerson | null>(null)
   const [noteDraft, setNoteDraft] = useState('')
   const [giftReports, setGiftReports] = useState<ServiceGiftReport[]>([])
-  const activeVisitorTab = visitorTab(searchParams.get('tab'))
+  const activeVisitorTab = visitorTab(searchParams.get('tab'), role === 'admin')
   const [giftPage, setGiftPage] = useState(1)
   const [giftPageSize, setGiftPageSize] = useState<5 | 10 | 25>(5)
   const [showGiftReport, setShowGiftReport] = useState(false)
@@ -93,11 +87,8 @@ export function VisitorsPage() {
   const currentDate = churchDate()
   const currentYear = Number(currentDate.slice(0, 4))
   const currentMonth = Number(currentDate.slice(5, 7))
-  const filteredPeople = filterVisitors(people, search, month, year, undefined, serviceDay)
-  const visiblePeople = visitorSource === 'qr'
-    ? filteredPeople.filter(person => person.visits.some(visit => visit.source === 'qr' && visitorVisitMatchesFilters(visit, month, year, serviceDay)))
-    : filteredPeople
-  const monthlyVisitors = people.filter(person => person.visits.some(visit => visitorVisitMatchesFilters(visit, currentMonth, currentYear, 'all'))).length
+  const visiblePeople = filterVisitors(people, search, month, year)
+  const monthlyVisitors = people.filter(person => person.visits.some(visit => visitorVisitMatchesFilters(visit, currentMonth, currentYear))).length
   const visitorPageCount = Math.max(1, Math.ceil(visiblePeople.length / visitorPageSize))
   const currentVisitorPage = Math.min(visitorPage, visitorPageCount)
   const visitorStart = (currentVisitorPage - 1) * visitorPageSize
@@ -108,7 +99,7 @@ export function VisitorsPage() {
   const giftFirstVisible = giftReports.length ? (currentGiftPage - 1) * giftPageSize + 1 : 0
   const giftLastVisible = Math.min(currentGiftPage * giftPageSize, giftReports.length)
 
-  useEffect(() => setVisitorPage(1), [search, month, year, serviceDay, visitorSource])
+  useEffect(() => setVisitorPage(1), [search, period])
 
   async function loadVisitors() {
     if (!supabase || !session?.user.id) {
@@ -163,7 +154,7 @@ export function VisitorsPage() {
 
   async function loadGiftReports() {
     if (!supabase || !session?.user.id) {
-      setGiftReportsError('Supabase ou sessao da equipe indisponivel.')
+      setGiftReportsError('Não foi possível carregar os fechamentos. Verifique sua conexão e sua sessão.')
       setGiftReportsLoading(false)
       return
     }
@@ -226,7 +217,7 @@ export function VisitorsPage() {
     }
     await loadGiftReports()
     setGiftPage(1)
-    setNotice('Fechamento de mimos registrado no Supabase.')
+    setNotice('Fechamento de mimos registrado.')
     setShowGiftReport(false); setGiftReportQuantity('0')
     setShowGiftReportConfirmation(false)
   }
@@ -259,8 +250,7 @@ export function VisitorsPage() {
     })
     if (visitError) { setFormError('Não foi possível salvar o cadastro. Confira sua conexão e as permissões do perfil.'); return }
     await loadVisitors()
-    setNotice('Cadastro e visita registrados no Supabase e incluídos na contagem de preenchimentos.')
-    setVisitorSource('all')
+    setNotice('Cadastro e visita registrados. A contagem de preenchimentos foi atualizada.')
     setSearchParams({}, { replace: true })
     setManualName(''); setManualPhone(''); setManualVisitedOn(localDateInput()); setManualPrayerRequest(''); setManualContactConsent(false); setShowManualForm(false)
   }
@@ -279,7 +269,7 @@ export function VisitorsPage() {
       : await supabase.from('visitor_staff_notes').delete().eq('person_id', notePerson.id)
     if (result.error) { setNotice('Não foi possível salvar a informação. Aplique as migrations pendentes e tente novamente.'); return }
     await loadVisitors()
-    setNotice('Informação interna salva no Supabase.')
+    setNotice('Informação interna salva.')
     setNotePerson(null); setNoteDraft('')
   }
 
@@ -337,25 +327,17 @@ export function VisitorsPage() {
     await loadVisitors()
   }
 
-  const availableYears = Array.from({ length: 5 }, (_, index) => currentYear - index)
 
   return <div className="animate-in min-w-0 space-y-2.5 text-[#161616] max-sm:-mx-1.5 max-sm:-mt-3 sm:space-y-4">
     <header className="flex items-start justify-between gap-2 sm:items-center sm:gap-5 sm:border-b sm:border-[#E5DDCF] sm:pb-5">
-      <div className="min-w-0">
-        <p className="hidden items-center gap-2 text-xs font-semibold text-[#8A6729] sm:inline-flex"><UsersRound aria-hidden="true" size={14}/>MÓDULO DE ACOLHIMENTO · DADOS DO SUPABASE</p>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:mt-2">
-          <h1 className="text-2xl font-bold leading-tight tracking-tight sm:text-[2rem] sm:font-semibold">Visitantes</h1>
-          {!visitorsLoading && !visitorsError && <span className="rounded-full bg-[#F5F0E6] px-2 py-0.5 text-xs font-medium text-[#684624] sm:hidden">{monthlyVisitors} este mês</span>}
-        </div>
-        <p className="mt-0.5 text-sm leading-snug text-[#726A60] sm:mt-1">Recepção e cuidado de novos participantes</p>
-      </div>
+      <h1 className="text-2xl font-semibold leading-tight tracking-tight text-[#29251E] sm:text-[2rem]">Visitantes</h1>
       <Button type="button" size="sm" aria-label="Cadastrar Visitante"
         className="mt-1 h-9 shrink-0 gap-1.5 rounded-xl bg-[#684624] px-3 hover:bg-[#543717] sm:mt-0 sm:h-10 sm:px-4 sm:text-sm" onClick={() => { setFormError(''); setShowManualForm(true) }}>
         <Plus aria-hidden="true" size={15}/><span>Cadastrar<span className="hidden sm:inline"> Visitante</span></span>
       </Button>
     </header>
 
-    {visitorsLoading && <div role="status" className="rounded-lg border border-[#E5DDCF] bg-white px-3 py-2 text-xs text-[#68645C]">Carregando visitantes do Supabase...</div>}
+    {visitorsLoading && <div role="status" className="rounded-lg border border-[#E5DDCF] bg-white px-3 py-2 text-xs text-[#68645C]">Carregando visitantes…</div>}
     {visitorsError && <div role="alert" className="status-negative rounded-lg border px-3 py-2 text-xs">{visitorsError}</div>}
     {visitorNotesError && <div role="alert" className="status-pending rounded-lg border px-3 py-2 text-xs">{visitorNotesError}</div>}
     {notice && <div role="status" className="flex items-start justify-between gap-3 rounded-lg border border-border bg-white px-3 py-2 text-xs"><span>{notice}</span><button type="button" aria-label="Fechar aviso" onClick={() => setNotice('')}><X size={15}/></button></div>}
@@ -364,74 +346,30 @@ export function VisitorsPage() {
       className="max-sm:justify-between max-sm:gap-1.5 max-sm:[scrollbar-width:none] max-sm:[&>button]:min-h-8" tabs={[
       { id: 'visitors', label: 'Visitantes cadastrados', shortLabel: 'Cadastrados', controls: 'visitors-panel' },
       { id: 'gifts', label: 'Fechamento de mimos', shortLabel: 'Fechamento', controls: 'gift-reports-panel' },
-      { id: 'follow-up', label: 'Acompanhamento', controls: 'visitor-follow-up-panel' },
+      ...(role === 'admin' ? [{ id: 'follow-up', label: 'Acompanhamento', controls: 'visitor-follow-up-panel' }] : []),
     ]}/>
 
     {activeVisitorTab === 'follow-up' && <VisitorFollowUpPanel/>}
 
     {activeVisitorTab === 'gifts' && <section id="gift-reports-panel" role="tabpanel" aria-labelledby="gift-report-title" className="overflow-hidden rounded-xl border border-[#E5DDCF] bg-white shadow-[0_2px_7px_rgba(0,0,0,.025)]">
-      <div className="flex flex-col gap-3 border-b border-[#F7F2E8] p-4 sm:flex-row sm:items-center sm:justify-between"><div><h2 id="gift-report-title" className="flex items-center gap-2 text-sm font-semibold"><CalendarDays size={17} className="text-[#8A6729]"/>Fechamento de mimos por culto</h2><p className="mt-1 text-xs text-[#68645C]">O líder, entre os 6 voluntários do culto, informa a data e a quantidade entregue. O sistema identifica quem registrou.</p></div><Button type="button" size="sm" onClick={() => { setGiftReportError(''); setGiftReportDate(localDateInput()); setShowGiftReport(true) }} className="h-9 self-start rounded-lg bg-[#8A6729] px-3 text-xs hover:bg-[#6B4F1D] sm:self-auto"><Plus size={14}/> Registrar fechamento</Button></div>
+      <div className="flex flex-col gap-3 border-b border-[#F7F2E8] p-4 sm:flex-row sm:items-center sm:justify-between"><div><h2 id="gift-report-title" className="flex items-center gap-2 text-sm font-semibold"><CalendarDays size={17} className="text-[#8A6729]"/>Fechamento de mimos por culto</h2></div><Button type="button" size="sm" onClick={() => { setGiftReportError(''); setGiftReportDate(localDateInput()); setShowGiftReport(true) }} className="h-9 self-start rounded-lg bg-[#8A6729] px-3 text-xs hover:bg-[#6B4F1D] sm:self-auto"><Plus size={14}/> Registrar fechamento</Button></div>
       {giftReportsError && <p role="alert" className="status-negative border-b px-4 py-2 text-xs">{giftReportsError}</p>}{giftReportsLoading ? <p className="px-4 py-5 text-xs text-[#68645C]">Carregando fechamentos...</p> : giftReports.length ? <div className="overflow-x-auto"><table className="w-full min-w-[460px] text-left text-sm"><thead className="bg-[#FBF9F4] text-xs text-[#68645C]"><tr><th className="px-4 py-2.5 font-medium">Data</th><th className="px-4 py-2.5 font-medium">Culto</th><th className="px-4 py-2.5 font-medium">Mimos entregues</th><th className="px-4 py-2.5 font-medium">Registrado por</th>{role === 'admin' && <th className="px-4 py-2.5 text-right font-medium">Ações</th>}</tr></thead><tbody>{paginatedGiftReports.map(report => <tr key={report.id} className="border-t border-[#F7F2E8]"><td className="px-4 py-3">{new Date(report.serviceDate + 'T12:00:00').toLocaleDateString('pt-BR')}</td><td className="px-4 py-3">{report.serviceLabel}</td><td className="px-4 py-3 font-semibold">{report.giftsDelivered}</td><td className="px-4 py-3 text-xs text-[#68645C]">{report.responsible}</td>{role === 'admin' && <td className="px-4 py-3 text-right"><button type="button" aria-label={`Excluir fechamento de ${report.serviceLabel} em ${report.serviceDate}`} title="Excluir fechamento" onClick={() => { setDeleteError(''); setReportToDelete(report) }} className="inline-grid size-8 place-items-center rounded-lg text-[#B08A3E] hover:bg-[#F5EBD5]"><Trash2 size={15}/></button></td>}</tr>)}</tbody></table><div className="flex flex-col gap-3 border-t border-[#F7F2E8] px-4 py-3 text-xs text-[#68645C] sm:flex-row sm:items-center sm:justify-between"><span>Exibindo {giftFirstVisible}–{giftLastVisible} de {giftReports.length} fechamentos</span><div className="flex flex-wrap items-center gap-2"><label className="flex items-center gap-2">Mostrar<select aria-label="Registros por página" className="h-9 rounded-lg border border-[#E5DDCF] bg-white px-2" value={giftPageSize} onChange={event => { setGiftPageSize(Number(event.target.value) as 5 | 10 | 25); setGiftPage(1) }}><option value={5}>5</option><option value={10}>10</option><option value={25}>25</option></select></label><span className="px-1">Página {currentGiftPage} de {giftPageCount}</span><button type="button" aria-label="Página anterior" disabled={currentGiftPage <= 1} onClick={() => setGiftPage(currentGiftPage - 1)} className="h-9 rounded-lg border border-[#E5DDCF] bg-white px-3 disabled:opacity-50">Anterior</button><button type="button" aria-label="Próxima página" disabled={currentGiftPage >= giftPageCount} onClick={() => setGiftPage(currentGiftPage + 1)} className="h-9 rounded-lg border border-[#E5DDCF] bg-white px-3 disabled:opacity-50">Próxima</button></div></div></div> : <p className="px-4 py-5 text-xs text-[#68645C]">Nenhum fechamento registrado.</p>}
     </section>}
 
     {activeVisitorTab === 'visitors' && <section id="visitors-panel" role="tabpanel" aria-labelledby="visitor-list-title" className="min-w-0 space-y-2.5 sm:space-y-3">
-      <div className="grid min-w-0 gap-2.5 sm:rounded-xl sm:border sm:border-[#E5DDCF] sm:bg-white sm:p-3 xl:grid-cols-[minmax(180px,1fr)_minmax(0,2fr)] xl:items-center">
-        <div className="sr-only sm:not-sr-only">
-          <h2 id="visitor-list-title" className="text-[13px] font-semibold">{visitorSource === 'qr' ? 'Visitantes que preencheram o QR Code' : 'Todos os visitantes cadastrados'}</h2>
-          <p className="mt-0.5 text-xs text-[#68645C]">Registros de visita e cadastros recebidos</p>
-        </div>
-        <div className="min-w-0 space-y-1.5 sm:space-y-2">
-          <label className="relative block min-w-0">
-            <span className="sr-only">Buscar nome ou WhatsApp</span>
-            <Search aria-hidden="true" size={13} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-[#81796D] sm:left-3"/>
-            <input className="h-8 w-full rounded-lg border border-[#E5DDCF] bg-white pr-2 pl-8 text-control shadow-sm outline-none focus:border-[#C2A35E] sm:h-9 sm:rounded-xl sm:pr-3 sm:pl-9 sm:text-xs" type="search"
-              value={search} onChange={event => setSearch(event.target.value)} placeholder="Buscar por nome ou WhatsApp..."/>
-          </label>
-          <div className="grid min-w-0 grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] gap-1 sm:grid-cols-4 sm:gap-1.5">
-            <label className="relative min-w-0 shrink-0 sm:hidden">
-              <span className="sr-only">Filtrar período</span>
-              <CalendarDays aria-hidden="true" size={11} className="pointer-events-none absolute top-1/2 left-1.5 -translate-y-1/2 text-[#684624]"/>
-              <select className="h-8 w-full min-w-0 truncate max-sm:min-h-0 rounded-md border border-[#E5DDCF] bg-white pr-0.5 pl-5 text-control" value={`${year}-${month}`} onChange={event => {
-                const [selectedYear, selectedMonth] = event.target.value.split('-').map(Number)
-                setYear(selectedYear)
-                setMonth(selectedMonth)
-              }}>
-                <option value="0-0">Todos os períodos</option>
-                {year === 0 && month > 0 && <option value={`0-${month}`}>{months[month - 1]} · todos os anos</option>}
-                {availableYears.map(value => <optgroup key={value} label={String(value)}>
-                  <option value={`${value}-0`}>Todo o ano de {value}</option>
-                  {months.map((label, index) => <option key={label} value={`${value}-${index + 1}`}>{label.slice(0, 3)} {value}</option>)}
-                </optgroup>)}
-              </select>
-            </label>
-            <label className="hidden min-w-0 sm:block">
-              <span className="sr-only">Filtrar mês</span>
-              <select className="h-9 w-full rounded-lg border border-[#E5DDCF] bg-white px-2 text-xs" value={month} onChange={event => setMonth(Number(event.target.value))}>
-                <option value={0}>Todos os meses</option>
-                {months.map((label, index) => <option key={label} value={index + 1}>{label}</option>)}
-              </select>
-            </label>
-            <label className="hidden min-w-0 sm:block">
-              <span className="sr-only">Filtrar ano</span>
-              <select className="h-9 w-full rounded-lg border border-[#E5DDCF] bg-white px-2 text-xs" value={year} onChange={event => setYear(Number(event.target.value))}>
-                <option value={0}>Todos os anos</option>
-                {availableYears.map(value => <option key={value}>{value}</option>)}
-              </select>
-            </label>
-            <label className="min-w-0 shrink-0">
-              <span className="sr-only">Filtrar culto</span>
-              <select className="h-8 w-full min-w-0 truncate max-sm:min-h-0 rounded-md border border-[#E5DDCF] bg-white px-1 text-control sm:h-9 sm:rounded-lg sm:px-2 sm:text-xs" value={serviceDay} onChange={event => setServiceDay(event.target.value as ServiceDayFilter)}>
-                <option value="all">Todos os cultos</option><option value="sunday">Domingo</option><option value="thursday">Quinta-feira</option>
-              </select>
-            </label>
-            <label className="min-w-0 shrink-0">
-              <span className="sr-only">Filtrar origem do cadastro</span>
-              <select className="h-8 w-full min-w-0 truncate max-sm:min-h-0 rounded-md border border-[#E5DDCF] bg-white px-1 text-control sm:h-9 sm:rounded-lg sm:px-2 sm:text-xs" value={visitorSource} onChange={event => setVisitorSource(event.target.value as VisitorSourceFilter)}>
-                <option value="all">Cadastros</option><option value="qr">QR Code antigo</option>
-              </select>
-            </label>
-          </div>
-        </div>
+      <h2 id="visitor-list-title" className="sr-only">Visitantes cadastrados</h2>
+      <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_14rem] sm:rounded-xl sm:border sm:border-[#E5DDCF] sm:bg-white sm:p-3">
+        <label className="relative block min-w-0">
+          <span className="sr-only">Buscar nome ou WhatsApp</span>
+          <Search aria-hidden="true" size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[#81796D]"/>
+          <input className="h-10 w-full rounded-lg border border-[#E5DDCF] bg-white pr-3 pl-9 text-sm outline-none focus:border-[#C2A35E]" type="search"
+            value={search} onChange={event => setSearch(event.target.value)} placeholder="Buscar por nome ou WhatsApp..."/>
+        </label>
+        <label className="min-w-0">
+          <span className="sr-only">Mês e ano da visita</span>
+          <input type="month" className="h-10 w-full min-w-0 rounded-lg border border-[#E5DDCF] bg-white px-3 text-sm outline-none focus:border-[#C2A35E]"
+            value={period} onChange={event => setPeriod(event.target.value)}/>
+        </label>
       </div>
 
       <div className="sm:overflow-x-auto sm:rounded-xl sm:border sm:border-[#E5DDCF] sm:bg-white">
@@ -440,7 +378,7 @@ export function VisitorsPage() {
             <span>Nome do visitante</span><span>WhatsApp</span><span>Culto registrado</span><span>Data e envio</span><span className="text-center">Ações</span>
           </div>
           {paginatedVisitors.map(person => {
-            const latestVisit = person.visits.filter(visit => visitorVisitMatchesFilters(visit, month, year, serviceDay) && (visitorSource === 'all' || visit.source === 'qr'))
+            const latestVisit = person.visits.filter(visit => visitorVisitMatchesFilters(visit, month, year))
               .sort((a, b) => b.registeredAt.localeCompare(a.registeredAt))[0]
             return <VisitorListCard key={person.id} person={person} visit={latestVisit}
               onDetails={() => setSelectedPerson(person)} onNote={() => openNote(person)}
@@ -450,6 +388,7 @@ export function VisitorsPage() {
           {!visitorsLoading && visiblePeople.length === 0 && <p className="rounded-xl border border-[#EAE3D8] bg-white px-5 py-6 text-center text-xs text-[#68645C] sm:rounded-none sm:border-0">Nenhum visitante encontrado para os filtros selecionados.</p>}
           {!visitorsLoading && <footer className="flex flex-wrap items-center justify-between gap-2 px-1 py-1 text-xs text-[#726A60] sm:border-t sm:border-[#F1ECE4] sm:px-4 sm:py-2 sm:text-xs">
             <span>Exibindo {paginatedVisitors.length <= 1 ? visitorStart + paginatedVisitors.length : `${visitorStart + 1}–${visitorStart + paginatedVisitors.length}`} de {visiblePeople.length} {visiblePeople.length === 1 ? 'cadastrado' : 'cadastrados'}</span>
+            {!visitorsError && <span className="sm:hidden">{monthlyVisitors} este mês</span>}
             <div className="flex items-center gap-1">
               {visitorPageCount > 1 && <button type="button" aria-label="Página anterior" disabled={currentVisitorPage === 1} onClick={() => setVisitorPage(currentVisitorPage - 1)} className="grid size-8 place-items-center rounded-lg border border-[#E5DDCF] bg-white text-[#684624] disabled:opacity-40"><ChevronLeft aria-hidden="true" size={15}/></button>}
               <span>Página {currentVisitorPage} de {visitorPageCount}</span>
@@ -468,7 +407,7 @@ export function VisitorsPage() {
 
     {showManualForm && createPortal(<div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/40 p-4" onMouseDown={event => { if (event.target === event.currentTarget) setShowManualForm(false) }}><section role="dialog" aria-modal="true" aria-labelledby="manual-visitor-title" className="my-auto w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl"><div className="mb-5 flex items-start justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-[.14em] text-primary">Cadastro da equipe</p><h2 id="manual-visitor-title" className="mt-1 text-lg font-semibold">Cadastrar visitante</h2></div><button type="button" aria-label="Fechar formulário" onClick={() => setShowManualForm(false)} className="rounded-lg p-2 text-muted hover:bg-[#F7F2E8]"><X size={17}/></button></div><form className="space-y-3.5" onSubmit={handleManualSubmit}><label className="block text-xs font-medium">Nome completo <span className="text-[#8A6729]">*</span><input className="form-input mt-1.5 h-11 text-sm" autoComplete="name" maxLength={120} required value={manualName} onChange={event => setManualName(event.target.value)}/></label><label className="block text-xs font-medium">Telefone com DDD <span className="text-[#8A6729]">*</span><input className="form-input mt-1.5 h-11 text-sm" type="tel" autoComplete="tel" inputMode="tel" maxLength={30} required value={manualPhone} onChange={event => setManualPhone(event.target.value)} placeholder="(11) 99999-0000"/></label><label className="block text-xs font-medium">Data do culto <span className="text-[#8A6729]">*</span><input className="form-input mt-1.5 h-11 text-sm" type="date" max={localDateInput()} required value={manualVisitedOn} onChange={event => setManualVisitedOn(event.target.value)}/></label><label className="block text-xs font-medium">Pedido de oração <span className="font-normal text-[#68645C]">Opcional</span><textarea className="form-input form-textarea mt-1.5 min-h-[88px] text-sm" maxLength={2000} rows={3} value={manualPrayerRequest} onChange={event => setManualPrayerRequest(event.target.value)}/></label><label className="flex cursor-pointer items-start gap-2.5 rounded-xl bg-[#FBF9F4] px-3 py-3 text-xs leading-5 text-[#68645C]"><input className="mt-1 size-4 shrink-0 accent-[#8A6729]" type="checkbox" checked={manualContactConsent} onChange={event => setManualContactConsent(event.target.checked)}/><span><span className="font-medium">O visitante autorizou receber mensagens da equipe de Boas-Vindas.</span></span></label>{formError && <p role="alert" className="status-negative rounded-lg border px-3 py-2 text-xs">{formError}</p>}<div className="flex justify-end gap-2 pt-2"><Button type="button" variant="outline" size="sm" onClick={() => setShowManualForm(false)}>Cancelar</Button><Button type="submit" size="sm"><Plus size={14}/> Concluir</Button></div></form></section></div>, document.body)}
 
-    {selectedPerson && <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/40 p-4" onMouseDown={event => { if (event.target === event.currentTarget) setSelectedPerson(null) }}><section role="dialog" aria-modal="true" aria-labelledby="visitor-detail-title" className="my-auto w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl sm:p-6"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[.14em] text-[#8A6729]">Detalhes do visitante</p><h2 id="visitor-detail-title" className="mt-1 text-lg font-semibold">{selectedPerson.fullName}</h2><p className="mt-1 text-xs text-muted">{formatVisitorPhone(selectedPerson.phoneNormalized)}</p></div><button type="button" aria-label="Fechar detalhes" onClick={() => setSelectedPerson(null)} className="rounded-lg p-2 text-muted hover:bg-[#F7F2E8]"><X size={17}/></button></div><div className="mt-4 grid gap-2 sm:grid-cols-2"><div className="rounded-lg bg-[#F7F2E8] p-3"><p className="text-xs uppercase text-muted">Visita mais recente</p><p className="mt-1 text-xs font-medium">{formatDate([...selectedPerson.visits].sort((a, b) => (b.visitedOn ?? b.registeredAt).localeCompare(a.visitedOn ?? a.registeredAt))[0]?.visitedOn ?? [...selectedPerson.visits].sort((a, b) => b.registeredAt.localeCompare(a.registeredAt))[0]?.registeredAt ?? '')}</p></div><div className="rounded-lg bg-[#F7F2E8] p-3"><p className="text-xs uppercase text-muted">Primeira visita</p><p className="mt-1 text-xs font-medium">{firstVisit(selectedPerson) ? formatDate(firstVisit(selectedPerson)!) : '—'}</p></div></div><section className="mt-4 rounded-xl border border-[#F0E6D2] p-3.5"><h3 className="flex items-center gap-2 text-xs font-semibold"><HeartIcon/> Pedido de oração</h3>{selectedPerson.prayerRequest ? <p className="mt-2 text-sm leading-6 text-[#68645C]">{selectedPerson.prayerRequest}</p> : <p className="mt-2 text-xs text-muted">Nenhum pedido de oração informado.</p>}</section><p className="mt-4 rounded-lg bg-[#F0E6D2] px-3 py-2 text-xs leading-4 text-[#8A6729]">Os dados deste cadastro são consultados no Supabase e visíveis apenas para a equipe autorizada.</p></section></div>}
+    {selectedPerson && <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/40 p-4" onMouseDown={event => { if (event.target === event.currentTarget) setSelectedPerson(null) }}><section role="dialog" aria-modal="true" aria-labelledby="visitor-detail-title" className="my-auto w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl sm:p-6"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[.14em] text-[#8A6729]">Detalhes do visitante</p><h2 id="visitor-detail-title" className="mt-1 text-lg font-semibold">{selectedPerson.fullName}</h2><p className="mt-1 text-xs text-muted">{formatVisitorPhone(selectedPerson.phoneNormalized)}</p></div><button type="button" aria-label="Fechar detalhes" onClick={() => setSelectedPerson(null)} className="rounded-lg p-2 text-muted hover:bg-[#F7F2E8]"><X size={17}/></button></div><div className="mt-4 grid gap-2 sm:grid-cols-2"><div className="rounded-lg bg-[#F7F2E8] p-3"><p className="text-xs uppercase text-muted">Visita mais recente</p><p className="mt-1 text-xs font-medium">{formatDate([...selectedPerson.visits].sort((a, b) => (b.visitedOn ?? b.registeredAt).localeCompare(a.visitedOn ?? a.registeredAt))[0]?.visitedOn ?? [...selectedPerson.visits].sort((a, b) => b.registeredAt.localeCompare(a.registeredAt))[0]?.registeredAt ?? '')}</p></div><div className="rounded-lg bg-[#F7F2E8] p-3"><p className="text-xs uppercase text-muted">Primeira visita</p><p className="mt-1 text-xs font-medium">{firstVisit(selectedPerson) ? formatDate(firstVisit(selectedPerson)!) : '—'}</p></div></div><section className="mt-4 rounded-xl border border-[#F0E6D2] p-3.5"><h3 className="flex items-center gap-2 text-xs font-semibold"><HeartIcon/> Pedido de oração</h3>{selectedPerson.prayerRequest ? <p className="mt-2 text-sm leading-6 text-[#68645C]">{selectedPerson.prayerRequest}</p> : <p className="mt-2 text-xs text-muted">Nenhum pedido de oração informado.</p>}</section><p className="mt-4 rounded-lg bg-[#F0E6D2] px-3 py-2 text-xs leading-4 text-[#8A6729]">Somente a equipe autorizada pode ver os dados deste cadastro.</p></section></div>}
 
     {notePerson && <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/40 p-4"><section role="dialog" aria-modal="true" aria-labelledby="visitor-note-title" className="my-auto w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[.14em] text-[#8A6729]">Anotação interna</p><h2 id="visitor-note-title" className="mt-1 text-lg font-semibold">Informações do visitante</h2><p className="mt-1 text-xs text-muted">{notePerson.fullName}</p></div><button type="button" aria-label="Fechar informações" onClick={() => setNotePerson(null)} className="rounded-lg p-2 text-muted hover:bg-[#F7F2E8]"><X size={17}/></button></div><form className="mt-4 space-y-3" onSubmit={saveNote}><label className="block text-xs font-medium">Informação para a equipe<textarea className="form-input form-textarea mt-1.5 min-h-[120px] text-sm" maxLength={4000} value={noteDraft} onChange={event => setNoteDraft(event.target.value)} placeholder="Adicione uma informação importante para o acolhimento deste visitante..."/></label><p className="text-xs text-muted">Esta informação interna fica disponível para a equipe autorizada.</p><div className="flex justify-end gap-2"><Button type="button" variant="outline" size="sm" onClick={() => setNotePerson(null)}>Cancelar</Button><Button type="submit" size="sm"><Check size={14}/> Salvar informação</Button></div></form></section></div>}
 

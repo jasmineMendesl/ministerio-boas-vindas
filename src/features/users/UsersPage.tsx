@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { Cake, KeyRound, Pencil, UserPlus, UsersRound } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Cake, KeyRound, Pencil, Trash2, UserPlus } from 'lucide-react'
+import { useAuth } from '../../app/AuthProvider'
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import { MonthNavigator } from '../../components/MonthNavigator'
 import { PageHeader } from '../../components/PageHeader'
@@ -56,6 +57,15 @@ async function functionError(error: unknown, fallback: string) {
 }
 
 export function UsersPage() {
+  const { session, role } = useAuth()
+  const [deleting, setDeleting] = useState<Member | null>(null)
+  const deleteDialog = useRef<HTMLDialogElement>(null)
+  const [deleteError, setDeleteError] = useState('')
+  const canDelete = (member: Member) => role === 'admin' && session?.user.id && member.id !== session.user.id
+
+  useEffect(() => {
+    if (deleting) deleteDialog.current?.showModal()
+  }, [deleting])
   const [tab, setTab] = useState<Tab>('members')
   const [members, setMembers] = useState<Member[]>([])
   const [editing, setEditing] = useState<Member | null>(null)
@@ -70,7 +80,7 @@ export function UsersPage() {
   const today = churchDate()
 
   const load = useCallback(async () => {
-    if (!supabase) { setLoadError('Supabase não está configurado.'); setLoading(false); return }
+    if (!supabase) { setLoadError('Serviço indisponível. Avise a administração.'); setLoading(false); return }
     setLoading(true)
     const { data, error: queryError } = await supabase.rpc('admin_list_team_members')
     if (queryError) setLoadError('Não foi possível carregar os usuários.')
@@ -83,6 +93,26 @@ export function UsersPage() {
   function changeTab(next: Tab) {
     if (saving || next === tab) return
     setError(''); setNotice(''); setEditing(null); setReset(null); setForm(emptyForm); setTab(next)
+  }
+
+  async function deleteMember() {
+    if (!supabase || !deleting || !canDelete(deleting) || saving) return
+    setSaving(true)
+    setDeleteError('')
+    try {
+      const { data, error } = await supabase.functions.invoke('delete-team-user', { body: { user_id: deleting.id } })
+      if (error || !data?.success) {
+        setDeleteError(await functionError(error, 'Não foi possível excluir o usuário. Tente novamente.'))
+        return
+      }
+      setMembers(current => current.filter(member => member.id !== deleting.id))
+      setNotice(`Usuário excluído. ${deleting.display_name} perdeu o acesso ao sistema.`)
+      setDeleting(null)
+    } catch {
+      setDeleteError('Não foi possível confirmar a exclusão. Confira a conexão e atualize a lista.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   async function resetPassword(event: FormEvent<HTMLFormElement>) {
@@ -188,7 +218,7 @@ export function UsersPage() {
     .sort((a, b) => a.birth_date!.slice(8).localeCompare(b.birth_date!.slice(8)) || a.display_name.localeCompare(b.display_name, 'pt-BR'))
 
   return <div className="animate-in space-y-5">
-    <PageHeader icon={UsersRound} eyebrow="GESTÃO DO MINISTÉRIO DE BOAS-VINDAS" title="Usuários" description="Cadastros da equipe e aniversariantes do mês."/>
+    <PageHeader title="Usuários"/>
     <PageTabs ariaLabel="Seções de usuários" activeId={tab} onChange={changeTab} tabs={tabs}/>
     {notice && <p role="status" className="status-positive rounded-lg border px-3 py-2 text-sm">{notice}</p>}
     {error && <p role="alert" className="status-negative rounded-lg border px-3 py-2 text-sm">{error}</p>}
@@ -242,6 +272,19 @@ export function UsersPage() {
       </div>
     </form>}
 
+    {deleting && <dialog ref={deleteDialog} aria-labelledby="delete-user-title" aria-describedby="delete-user-description"
+      onCancel={event => { event.preventDefault(); if (!saving) setDeleting(null) }}
+      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl bg-white p-5 shadow-xl backdrop:bg-black/45">
+      <h2 id="delete-user-title" className="text-lg font-semibold">Excluir usuário?</h2>
+      <p className="my-3 break-words text-sm"><strong>{deleting.display_name}</strong><br/>{deleting.email}</p>
+      <p id="delete-user-description" className="text-sm text-muted">A pessoa perderá o acesso ao sistema e sairá da equipe. O histórico de escalas e presenças será mantido. Esta ação é irreversível.</p>
+      {deleteError && <p role="alert" className="status-negative mt-3 rounded-lg border p-2 text-sm">{deleteError}</p>}
+      <div className="mt-5 flex flex-wrap justify-end gap-2">
+        <button type="button" disabled={saving} className="min-h-11 rounded-xl border border-border px-4 text-sm" onClick={() => setDeleting(null)}>Cancelar</button>
+        <button type="button" disabled={saving} className="min-h-11 rounded-xl bg-[#9B3B32] px-4 text-sm font-semibold text-white disabled:opacity-50" onClick={() => void deleteMember()}>{saving ? 'Excluindo…' : 'Excluir usuário'}</button>
+      </div>
+    </dialog>}
+
     {tab === 'members' && !reset && !loading && !loadError && <section className={panelClass} aria-label="Cadastros da equipe">
       {members.length ? <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-left text-sm">
         <thead className="border-b border-border text-xs text-muted"><tr><th className="px-2 py-3">Nome</th><th className="px-2 py-3">E-mail</th><th className="px-2 py-3">Telefone</th><th className="px-2 py-3">Aniversário</th><th className="px-2 py-3">Início no ministério</th><th className="px-2 py-3 text-right">Ações</th></tr></thead>
@@ -250,6 +293,9 @@ export function UsersPage() {
           <td className="px-2 py-3">{member.email || '—'}</td><td className="px-2 py-3">{member.phone || '—'}</td><td className="px-2 py-3">{formatBirthday(member.birth_date)}</td><td className="px-2 py-3">{formatDate(member.service_start_date)}</td>
           <td className="px-2 py-3 text-right">
             <div className="flex items-center justify-end gap-1">
+              {canDelete(member) && <button type="button" aria-label={`Excluir usuário ${member.display_name}`} title="Excluir usuário"
+                className="inline-grid size-11 shrink-0 place-items-center rounded-lg text-[#9B3B32] hover:bg-red-50"
+                onClick={() => { setDeleting(member); setDeleteError(''); setNotice(''); setError('') }}><Trash2 size={17}/></button>}
               <button type="button" aria-label={`Editar ${member.display_name}`} className="inline-grid size-10 place-items-center rounded-lg text-[#7B571F] hover:bg-[#FBF9F4]" onClick={() => edit(member)}><Pencil size={17}/></button>
               <button type="button" aria-label={`Redefinir senha de ${member.display_name}`} className="inline-flex min-h-10 items-center gap-2 whitespace-nowrap rounded-lg px-2 font-medium text-[#7B571F] hover:bg-[#FBF9F4]" onClick={() => { setReset({ member, password: '', confirmation: '' }); setError(''); setNotice('') }}><KeyRound size={17}/> Redefinir senha</button>
             </div>

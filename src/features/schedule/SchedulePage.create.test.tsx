@@ -11,7 +11,7 @@ describe('create a schedule with volunteers', () => {
   let schedules: unknown[]
   let assignments: unknown[]
   let profiles: { id: string; display_name: string }[]
-  let unavailability: { volunteer_profile_id: string; unavailable_on: string }[]
+  let unavailability: { volunteer_profile_id: string; unavailable_on: string; service_label: string }[]
 
   beforeEach(() => {
     schedules = []
@@ -28,7 +28,7 @@ describe('create a schedule with volunteers', () => {
           delete: () => query,
           eq: (column: string, value: string) => { filters.set(column, value); return query },
           then: (resolve: (result: unknown) => unknown) => {
-            unavailability = unavailability.filter(entry => entry.unavailable_on !== filters.get('unavailable_on') || entry.volunteer_profile_id !== filters.get('volunteer_profile_id'))
+            unavailability = unavailability.filter(entry => entry.unavailable_on !== filters.get('unavailable_on') || entry.volunteer_profile_id !== filters.get('volunteer_profile_id') || entry.service_label !== filters.get('service_label'))
             return Promise.resolve({ error: null }).then(resolve)
           },
         }
@@ -68,6 +68,36 @@ describe('create a schedule with volunteers', () => {
     expect(mocks.rpc).not.toHaveBeenCalled()
   })
 
+  it('bloqueia somente o culto escolhido e permite remover um horário por vez', async () => {
+    render(<MemoryRouter><SchedulePage /></MemoryRouter>)
+    await screen.findByRole('heading', { name: 'Nenhuma escala aberta' })
+    fireEvent.click(screen.getByText('0 indisponibilidades registradas'))
+    const form = within(screen.getByRole('form', { name: 'Registrar indisponibilidade' }))
+    const date = form.getByLabelText('Data da indisponibilidade')
+    const service = form.getByLabelText('Horário do culto')
+    fireEvent.change(date, { target: { value: '2099-12-10' } })
+    expect(within(service).getByText('Quinta às 19h15')).toBeTruthy()
+    for (const label of ['Domingo às 10h', 'Domingo às 18h']) {
+      fireEvent.change(form.getByLabelText('Voluntário'), { target: { value: 'person-1' } })
+      fireEvent.change(date, { target: { value: '2099-12-13' } })
+      expect(within(service).queryByText('Quinta às 19h15')).toBeNull()
+      fireEvent.change(service, { target: { value: label } })
+      fireEvent.click(form.getByRole('button', { name: 'Registrar indisponibilidade' }))
+      await screen.findByRole('button', { name: 'Remover indisponibilidade de Bruna em 13/12/2099 · ' + label })
+    }
+    fireEvent.click(screen.getByRole('button', { name: /Remover indisponibilidade de Bruna.*18h/ }))
+    await screen.findByText('Indisponibilidade removida.')
+    expect(unavailability.map(item => item.service_label)).toEqual(['Domingo às 10h'])
+    fireEvent.change(screen.getByLabelText('Dia do culto'), { target: { value: '2099-12-13' } })
+    for (const label of ['Domingo às 10h', 'Domingo às 18h']) {
+      fireEvent.change(screen.getByLabelText('Culto'), { target: { value: label } })
+      fireEvent.click(screen.getByRole('button', { name: 'Criar escala' }))
+      const portaria = within(screen.getByRole('combobox', { name: 'Selecionar voluntário para Portaria' }))
+      expect(Boolean(portaria.queryByRole('option', { name: 'Bruna' }))).toBe(label === 'Domingo às 18h')
+      fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+    }
+  })
+
   it('registra e remove a indisponibilidade sem afetar outras datas', async () => {
     render(<MemoryRouter><SchedulePage /></MemoryRouter>)
     await screen.findByRole('heading', { name: 'Nenhuma escala aberta' })
@@ -79,7 +109,7 @@ describe('create a schedule with volunteers', () => {
     fireEvent.click(form.getByRole('button', { name: 'Registrar indisponibilidade' }))
     await screen.findByText('Indisponibilidade registrada.')
     expect(autoSchedule.getByText('1 indisponibilidade registrada')).toBeTruthy()
-    expect(unavailability).toEqual([{ volunteer_profile_id: 'person-1', unavailable_on: '2099-12-12' }])
+    expect(unavailability).toEqual([{ volunteer_profile_id: 'person-1', unavailable_on: '2099-12-12', service_label: 'all' }])
 
     function openPortaria(date: string) {
       fireEvent.change(screen.getByLabelText('Dia do culto'), { target: { value: date } })
@@ -91,7 +121,7 @@ describe('create a schedule with volunteers', () => {
     expect(openPortaria('2099-12-13').getByRole('option', { name: 'Bruna' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remover indisponibilidade de Bruna em 12/12/2099' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remover indisponibilidade de Bruna em 12/12/2099 · Dia inteiro' }))
     await screen.findByText('Indisponibilidade removida.')
     expect(unavailability).toEqual([])
     expect(openPortaria('2099-12-12').getByRole('option', { name: 'Bruna' })).toBeTruthy()
@@ -105,10 +135,10 @@ describe('create a schedule with volunteers', () => {
     profiles.push(...names.map((display_name, index) => ({ id: `couple-${index}`, display_name })))
     schedules.push({ id: 'upcoming', service_date: '2099-12-13', service_label: 'Domingo às 18h', published_at: null, special_observation: null })
     assignments.push({ id: 'assignment-1', schedule_id: 'upcoming', volunteer_profile_id: 'couple-0', ministry_role: 'portaria' })
-    unavailability.push(...['couple-0', 'couple-4', 'couple-6'].map(volunteer_profile_id => ({ volunteer_profile_id, unavailable_on: '2099-12-13' })))
+    unavailability.push(...['couple-0', 'couple-4', 'couple-6'].map(volunteer_profile_id => ({ volunteer_profile_id, unavailable_on: '2099-12-13', service_label: 'all' })))
 
     render(<MemoryRouter><SchedulePage /></MemoryRouter>)
-    await screen.findByText('Revise a escala. Indisponíveis neste dia: Jasmine.')
+    await screen.findByText('Revise a escala. Indisponíveis neste culto: Jasmine.')
     expect(screen.getByText('1 voluntário escalado')).toBeTruthy()
 
     const suggestion = within(screen.getByRole('region', { name: 'Sugestão semanal de escala' }))

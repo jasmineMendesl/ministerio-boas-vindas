@@ -4,11 +4,11 @@ import { MemoryRouter } from 'react-router-dom'
 import { VisitorsPage } from './VisitorsPage'
 import { visitorFollowUpWhatsAppUrl } from './visitor-follow-up-config'
 
-const db = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), role: 'team' }))
+const db = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), role: 'admin' }))
 vi.mock('../../app/AuthProvider', () => ({ useAuth: () => ({ session: { user: { id: 'team' } }, role: db.role }) }))
 vi.mock('../../lib/supabase', () => ({ supabase: db }))
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.resetAllMocks(); db.role = 'team' })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.resetAllMocks() })
 
 function showFollowUp(templates = new Map<number, string>(), path = '/visitantes') {
   const makeRow = (id: string, name: string, stage: number, status: string, next: string | null, phone = '+5511999991234') => ({
@@ -80,7 +80,7 @@ function showFollowUp(templates = new Map<number, string>(), path = '/visitantes
 
 it('mostra as seis etapas, prazos, indicadores e filtros na terceira aba de Visitantes', async () => {
   await showFollowUp()
-  expect(screen.queryByRole('button', { name: 'Editar mensagens' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Editar mensagens' })).toBeTruthy()
   expect(screen.getByRole('tab', { name: 'Fechamento de mimos' })).toBeTruthy()
   expect(screen.getByRole('tab', { name: 'Visitantes cadastrados' })).toBeTruthy()
   for (let step = 1; step <= 6; step++) expect(screen.getByRole('region', { name: `Etapa ${step}` })).toBeTruthy()
@@ -91,7 +91,7 @@ it('mostra as seis etapas, prazos, indicadores e filtros na terceira aba de Visi
   expect(first.getByText('Visita em 22/11/2026')).toBeTruthy()
   expect(first.getByText('Disponível agora')).toBeTruthy()
   expect(screen.getByRole<HTMLButtonElement>('button', { name: /WhatsApp de Pessoa Futura/ }).disabled).toBe(true)
-  expect(screen.queryByText('Liberar contato no WhatsApp')).toBeNull()
+  expect(screen.getByText('Liberar contato no WhatsApp')).toBeTruthy()
   expect(screen.queryByText('Pessoa Interrompida')).toBeNull()
   expect(screen.getByText('Em acompanhamento').closest('dt')?.nextElementSibling?.textContent).toBe('2')
   expect(screen.getByText('Pendentes hoje').closest('dt')?.nextElementSibling?.textContent).toBe('1')
@@ -153,7 +153,7 @@ it('inclui o nome do visitante na saudação de todas as mensagens do WhatsApp',
 })
 
 it('salva o texto por etapa e usa o modelo atualizado ao abrir o WhatsApp', async () => {
-  db.role = 'admin'
+
   await showFollowUp(new Map([[2, 'Mensagem já salva na etapa 2.']]))
   const editMessages = screen.getByRole('button', { name: 'Editar mensagens' })
   const lastStage = screen.getByRole('region', { name: 'Etapa 6' })
@@ -186,7 +186,7 @@ it('salva o texto por etapa e usa o modelo atualizado ao abrir o WhatsApp', asyn
 })
 
 it('libera antecipadamente o WhatsApp para administrador e avança após confirmar o envio', async () => {
-  db.role = 'admin'
+
   await showFollowUp()
   const replace = vi.fn()
   const open = vi.spyOn(window, 'open').mockReturnValue({ closed: false, location: { replace } } as unknown as Window)

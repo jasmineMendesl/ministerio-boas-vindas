@@ -10,7 +10,7 @@ try {
     create role service_role nologin bypassrls;
     create schema auth;
     grant usage on schema auth to authenticated;
-    create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb);
+    create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb, raw_app_meta_data jsonb, deleted_at timestamptz);
     create function auth.uid() returns uuid language sql stable as $$
       select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
     $$;
@@ -30,6 +30,9 @@ try {
     '202612010003_schedule_volunteer_unavailability.sql',
     '202612010004_schedule_read_confirmations.sql',
     '202612010011_pertencer_schedule_reading.sql',
+    '202612170001_unavailability_by_service.sql',
+    '202611230003_team_member_details.sql', '202611300001_decouple_birthday_from_service_start.sql',
+    '202611300002_remove_team_birth_years.sql', '202612170002_delete_team_user.sql',
   ]) await db.exec(await readFile(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8'))
   const ids = Array.from({ length: 7 }, (_, index) => `10000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`)
   for (const id of ids) await db.query('insert into auth.users(id) values ($1)', [id])
@@ -81,12 +84,19 @@ try {
   assert.deepEqual((await db.query('select volunteer_profile_id from public.ministry_schedule_attendance where schedule_id = $1', [schedule])).rows, [{ volunteer_profile_id: otherVolunteer }])
   await assert.rejects(() => remove(primary), /Schedule assignment not found/)
 
+  const sunday = '2099-12-20'
+  const sundayTeam = [{ volunteer_profile_id: otherVolunteer, ministry_role: 'portaria' }]
+  await db.query("insert into public.ministry_schedule_unavailability (unavailable_on, volunteer_profile_id, service_label) values ($1, $2, 'Domingo às 10h')", [sunday, otherVolunteer])
+  await assertNoPartialSave(sunday, sundayTeam, error => error.code === 'P0409')
+  await db.query("select public.create_ministry_schedule_with_assignments($1, 'Domingo às 18h', null, $2::jsonb)", [sunday, JSON.stringify(sundayTeam)])
+  await db.query("delete from public.ministry_schedule_unavailability where unavailable_on = $1", [sunday])
+
   const blockedDate = '2099-12-12'
   const existingDate = '2099-12-13'
   const existingSchedule = (await call(existingDate, [{ volunteer_profile_id: otherVolunteer, ministry_role: 'portaria' }])).rows[0].id
   const markUnavailable = date => db.query(`
     insert into public.ministry_schedule_unavailability (unavailable_on, volunteer_profile_id) values ($1, $2)
-    on conflict (unavailable_on, volunteer_profile_id) do nothing
+    on conflict (unavailable_on, volunteer_profile_id, service_label) do nothing
   `, [date, otherVolunteer])
   await markUnavailable(blockedDate)
   await markUnavailable(blockedDate)
@@ -152,6 +162,18 @@ try {
   await db.exec(`select set_config('request.jwt.claim.sub', '${admin}', false)`)
   await db.query('select public.admin_delete_pertencer_event($1)', [edition])
   assert.equal((await readConfirmations()).rows.length, 3)
+
+  await db.exec('reset role')
+  const listed = async () => (await db.query('select id from public.admin_list_team_members() where id = $1', [otherVolunteer])).rows.length
+  assert.equal(await listed(), 1)
+  await db.query('insert into public.team_member_details (profile_id) values ($1)', [otherVolunteer])
+  await db.query("insert into public.push_subscriptions (user_id, endpoint, p256dh, auth) values ($1, 'example', 'key', 'secret')", [otherVolunteer])
+  await db.query('update auth.users set deleted_at = now() where id = $1', [otherVolunteer])
+  assert.equal(await listed(), 0)
+  assert.equal((await db.query('select active from public.profiles where id = $1', [otherVolunteer])).rows[0].active, false)
+  assert.equal((await db.query('select * from public.push_subscriptions where user_id = $1', [otherVolunteer])).rows.length, 0)
+  assert.equal((await db.query('select * from public.team_member_details where profile_id = $1', [otherVolunteer])).rows.length, 0)
+  assert.equal((await db.query('select * from public.ministry_schedule_assignments where schedule_id = $1 and volunteer_profile_id = $2', [existingSchedule, otherVolunteer])).rows.length, 1)
 
   console.log('Schedule creation verified: atomic save, flexible Portaria teams, roles and attendance, rollback on validation failures, active profiles and admin authorization.')
   console.log('Assignment removal verified: dependent roles and attendance, other volunteers, missing assignments and admin authorization.')

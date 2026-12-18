@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CalendarDays, Check, ClipboardList, Star, UsersRound, X, type LucideIcon } from 'lucide-react'
+import { CalendarDays, Check, Star, UsersRound, X, type LucideIcon } from 'lucide-react'
 import { useAuth } from '../../app/AuthProvider'
 import { MonthNavigator } from '../../components/MonthNavigator'
 import { PageHeader } from '../../components/PageHeader'
@@ -53,7 +53,7 @@ export function ReportsPage() {
     const client = supabase
     if (role !== 'admin') return
     if (!client) {
-      setError('Supabase não está configurado.')
+      setError('Serviço indisponível. Avise a administração.')
       setLoading(false)
       return
     }
@@ -151,7 +151,7 @@ export function ReportsPage() {
   if (role !== 'admin') return null
 
   return <div className="animate-in space-y-5">
-    <PageHeader icon={ClipboardList} eyebrow="MINISTÉRIO DE BOAS-VINDAS" title="Relatório de presença" description="Acompanhe presenças e faltas da equipe por mês."/>
+    <PageHeader title="Relatório de presença"/>
 
     <MonthNavigator label="Mês do relatório" value={month} onChange={setMonth} className="sm:max-w-md"/>
 

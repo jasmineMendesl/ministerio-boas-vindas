@@ -7,7 +7,7 @@ const cors = {
 }
 
 type JsonResponse = (body: unknown, status: number) => Response
-type AdminTeamHandler = (client: SupabaseClient, body: Record<string, unknown>, json: JsonResponse) => Promise<Response>
+type AdminTeamHandler = (client: SupabaseClient, body: Record<string, unknown>, json: JsonResponse, adminId: string) => Promise<Response>
 
 export function isTeamPassword(value: unknown): value is string {
   return typeof value === 'string' && value.length === 8 && /^[0-9]+$/.test(value)
@@ -49,6 +49,6 @@ export function serveAdminTeamRequest(deniedMessage: string, handler: AdminTeamH
       return json({ error: 'Solicitação inválida.' }, 400)
     }
 
-    return handler(client, body, json)
+    return handler(client, body, json, auth.user.id)
   })
 }

@@ -28,12 +28,7 @@ export function VisitorListCard({ person, visit, onDetails, onNote, onEdit, onDe
     <div className="col-span-2 flex min-w-0 items-start gap-2.5 border-b border-[#F1ECE4] pb-2.5 sm:col-span-1 sm:items-center sm:border-0 sm:pb-0">
       <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full border border-[#EAE3D8] bg-[#FAF6EE] text-[#684624] sm:size-8 sm:rounded-lg"><UserRound size={17}/></span>
       <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
-          <h3 className="break-words text-sm font-semibold sm:text-xs">{fullName}</h3>
-          {visit && <span className="rounded-md border border-[#EFE8DD] bg-[#FAF6EE] px-1.5 py-0.5 text-xs leading-tight text-[#684624] sm:max-w-full sm:truncate sm:border-0 sm:bg-transparent sm:px-0 sm:text-[10px]">
-            {visit.source === 'qr' ? 'Cadastro antigo por QR Code' : 'Cadastro da equipe'}
-          </span>}
-        </div>
+        <h3 className="break-words text-sm font-semibold sm:text-xs">{fullName}</h3>
         <p className="mt-1 flex items-center gap-1 text-xs text-[#534D44] sm:hidden"><Phone aria-hidden="true" size={12} className="shrink-0 text-[#00765A]"/>{phone}</p>
       </div>
       {canOpenWhatsApp && <a href={`https://wa.me/${phoneNormalized.slice(1)}`} target="_blank" rel="noreferrer"
